@@ -1,0 +1,440 @@
+"""OpenAI LLM service with advanced features."""
+
+import asyncio
+import json
+import time
+from typing import Any, Dict, List, Optional, Type, Union
+from collections import deque
+from functools import wraps
+
+import tiktoken
+from openai import AsyncOpenAI, OpenAI
+from openai.types.chat import ChatCompletion
+from pydantic import BaseModel
+from tenacity import (
+    retry,
+    wait_random_exponential,
+    stop_after_attempt,
+    retry_if_exception_type
+)
+
+from ..core.config import settings
+from ..core.logging import get_logger, log_llm_call
+from ..core.exceptions import ExternalServiceError
+
+logger = get_logger(__name__)
+
+
+class RateLimiter:
+    """Rate limiter for OpenAI API calls."""
+    
+    def __init__(self, max_requests: int = 60, time_window: int = 60):
+        self.max_requests = max_requests
+        self.time_window = time_window
+        self.requests = deque()
+    
+    def acquire(self) -> None:
+        """Acquire permission to make a request."""
+        now = time.time()
+        
+        # Clean expired requests
+        while self.requests and self.requests[0] <= now - self.time_window:
+            self.requests.popleft()
+        
+        # Check if we need to wait
+        if len(self.requests) >= self.max_requests:
+            sleep_time = self.time_window - (now - self.requests[0])
+            if sleep_time > 0:
+                logger.warning("Rate limit reached, sleeping", sleep_time=sleep_time)
+                time.sleep(sleep_time)
+        
+        self.requests.append(now)
+
+
+class TokenManager:
+    """Token counting and management utilities."""
+    
+    @staticmethod
+    def count_tokens(text: str, model: str = "gpt-4o") -> int:
+        """Count tokens in text for given model."""
+        try:
+            encoding = tiktoken.encoding_for_model(model)
+            return len(encoding.encode(text))
+        except KeyError:
+            # Fallback to cl100k_base encoding
+            encoding = tiktoken.get_encoding("cl100k_base")
+            return len(encoding.encode(text))
+    
+    @staticmethod
+    def estimate_cost(
+        prompt_tokens: int,
+        completion_tokens: int,
+        model: str = "gpt-4o"
+    ) -> float:
+        """Estimate cost in USD for given token counts."""
+        # Pricing as of 2024 (per 1M tokens)
+        pricing = {
+            "gpt-4o": {"input": 2.50, "output": 10.00},
+            "gpt-4o-mini": {"input": 0.15, "output": 0.60},
+            "gpt-4-turbo": {"input": 10.00, "output": 30.00},
+            "gpt-4": {"input": 30.00, "output": 60.00},
+        }
+        
+        model_pricing = pricing.get(model, pricing["gpt-4o"])
+        
+        prompt_cost = (prompt_tokens / 1_000_000) * model_pricing["input"]
+        completion_cost = (completion_tokens / 1_000_000) * model_pricing["output"]
+        
+        return prompt_cost + completion_cost
+
+
+class OpenAIService:
+    """Enhanced OpenAI service with production features."""
+    
+    def __init__(
+        self,
+        api_key: Optional[str] = None,
+        model: str = "gpt-4o",
+        temperature: float = 0.1,
+        max_tokens: int = 1000,
+        timeout: int = 30,
+        max_retries: int = 3,
+        rate_limit_rpm: int = 60
+    ):
+        self.api_key = api_key or settings.openai.api_key
+        self.model = model
+        self.temperature = temperature
+        self.max_tokens = max_tokens
+        self.timeout = timeout
+        self.max_retries = max_retries
+        
+        # Initialize clients
+        self.client = OpenAI(
+            api_key=self.api_key,
+            timeout=self.timeout,
+            max_retries=self.max_retries
+        )
+        
+        self.async_client = AsyncOpenAI(
+            api_key=self.api_key,
+            timeout=self.timeout,
+            max_retries=self.max_retries
+        )
+        
+        # Rate limiting
+        self.rate_limiter = RateLimiter(max_requests=rate_limit_rpm, time_window=60)
+        
+        # Token management
+        self.token_manager = TokenManager()
+        
+        logger.info("OpenAI service initialized", model=self.model)
+    
+    @retry(
+        wait=wait_random_exponential(min=1, max=60),
+        stop=stop_after_attempt(6),
+        retry=retry_if_exception_type((Exception,))
+    )
+    def _make_completion_request(
+        self,
+        messages: List[Dict[str, str]],
+        **kwargs
+    ) -> ChatCompletion:
+        """Make completion request with retry logic."""
+        self.rate_limiter.acquire()
+        
+        # Merge default parameters
+        params = {
+            "model": self.model,
+            "messages": messages,
+            "temperature": self.temperature,
+            "max_tokens": self.max_tokens,
+            **kwargs
+        }
+        
+        start_time = time.time()
+        
+        try:
+            response = self.client.chat.completions.create(**params)
+            
+            # Log the call
+            duration_ms = int((time.time() - start_time) * 1000)
+            usage = response.usage
+            
+            if usage:
+                cost = self.token_manager.estimate_cost(
+                    usage.prompt_tokens,
+                    usage.completion_tokens,
+                    self.model
+                )
+                
+                log_llm_call(
+                    logger=logger,
+                    model=self.model,
+                    prompt_tokens=usage.prompt_tokens,
+                    completion_tokens=usage.completion_tokens,
+                    cost=cost,
+                    duration_ms=duration_ms
+                )
+            
+            return response
+            
+        except Exception as e:
+            logger.error(
+                "LLM request failed",
+                model=self.model,
+                error=str(e),
+                duration_ms=int((time.time() - start_time) * 1000)
+            )
+            raise ExternalServiceError(
+                message=f"OpenAI API call failed: {str(e)}",
+                error_code="OPENAI_API_ERROR",
+                details={"model": self.model, "error": str(e)}
+            ) from e
+    
+    @retry(
+        wait=wait_random_exponential(min=1, max=60),
+        stop=stop_after_attempt(6),
+        retry=retry_if_exception_type((Exception,))
+    )
+    async def _make_async_completion_request(
+        self,
+        messages: List[Dict[str, str]],
+        **kwargs
+    ) -> ChatCompletion:
+        """Make async completion request with retry logic."""
+        # Note: Rate limiting in async context would need more sophisticated implementation
+        
+        params = {
+            "model": self.model,
+            "messages": messages,
+            "temperature": self.temperature,
+            "max_tokens": self.max_tokens,
+            **kwargs
+        }
+        
+        start_time = time.time()
+        
+        try:
+            response = await self.async_client.chat.completions.create(**params)
+            
+            # Log the call
+            duration_ms = int((time.time() - start_time) * 1000)
+            usage = response.usage
+            
+            if usage:
+                cost = self.token_manager.estimate_cost(
+                    usage.prompt_tokens,
+                    usage.completion_tokens,
+                    self.model
+                )
+                
+                log_llm_call(
+                    logger=logger,
+                    model=self.model,
+                    prompt_tokens=usage.prompt_tokens,
+                    completion_tokens=usage.completion_tokens,
+                    cost=cost,
+                    duration_ms=duration_ms
+                )
+            
+            return response
+            
+        except Exception as e:
+            logger.error(
+                "Async LLM request failed",
+                model=self.model,
+                error=str(e),
+                duration_ms=int((time.time() - start_time) * 1000)
+            )
+            raise ExternalServiceError(
+                message=f"OpenAI API call failed: {str(e)}",
+                error_code="OPENAI_API_ERROR",
+                details={"model": self.model, "error": str(e)}
+            ) from e
+    
+    def chat_completion(
+        self,
+        messages: List[Dict[str, str]],
+        **kwargs
+    ) -> str:
+        """Get chat completion response."""
+        response = self._make_completion_request(messages, **kwargs)
+        return response.choices[0].message.content or ""
+    
+    async def async_chat_completion(
+        self,
+        messages: List[Dict[str, str]],
+        **kwargs
+    ) -> str:
+        """Get async chat completion response."""
+        response = await self._make_async_completion_request(messages, **kwargs)
+        return response.choices[0].message.content or ""
+    
+    def structured_completion(
+        self,
+        messages: List[Dict[str, str]],
+        response_model: Type[BaseModel],
+        **kwargs
+    ) -> BaseModel:
+        """Get structured completion using Pydantic model."""
+        # Use OpenAI's structured output feature
+        kwargs["response_format"] = response_model
+        
+        response = self._make_completion_request(messages, **kwargs)
+        content = response.choices[0].message.content
+        
+        if not content:
+            raise ExternalServiceError(
+                message="Empty response from OpenAI",
+                error_code="EMPTY_RESPONSE"
+            )
+        
+        try:
+            # Parse JSON response into Pydantic model
+            return response_model.model_validate_json(content)
+        except Exception as e:
+            logger.error("Failed to parse structured response", content=content, error=str(e))
+            raise ExternalServiceError(
+                message="Failed to parse structured response",
+                error_code="RESPONSE_PARSE_ERROR",
+                details={"content": content, "error": str(e)}
+            ) from e
+    
+    async def async_structured_completion(
+        self,
+        messages: List[Dict[str, str]],
+        response_model: Type[BaseModel],
+        **kwargs
+    ) -> BaseModel:
+        """Get async structured completion using Pydantic model."""
+        kwargs["response_format"] = response_model
+        
+        response = await self._make_async_completion_request(messages, **kwargs)
+        content = response.choices[0].message.content
+        
+        if not content:
+            raise ExternalServiceError(
+                message="Empty response from OpenAI",
+                error_code="EMPTY_RESPONSE"
+            )
+        
+        try:
+            return response_model.model_validate_json(content)
+        except Exception as e:
+            logger.error("Failed to parse structured response", content=content, error=str(e))
+            raise ExternalServiceError(
+                message="Failed to parse structured response",
+                error_code="RESPONSE_PARSE_ERROR",
+                details={"content": content, "error": str(e)}
+            ) from e
+    
+    def function_call(
+        self,
+        messages: List[Dict[str, str]],
+        tools: List[Dict[str, Any]],
+        **kwargs
+    ) -> Dict[str, Any]:
+        """Make function call with tools."""
+        kwargs["tools"] = tools
+        kwargs["tool_choice"] = "auto"
+        
+        response = self._make_completion_request(messages, **kwargs)
+        
+        message = response.choices[0].message
+        
+        if message.tool_calls:
+            tool_call = message.tool_calls[0]
+            return {
+                "function_name": tool_call.function.name,
+                "arguments": json.loads(tool_call.function.arguments),
+                "tool_call_id": tool_call.id
+            }
+        
+        return {
+            "content": message.content,
+            "function_name": None,
+            "arguments": None
+        }
+    
+    async def batch_completions(
+        self,
+        message_batches: List[List[Dict[str, str]]],
+        **kwargs
+    ) -> List[str]:
+        """Process multiple completion requests in parallel."""
+        tasks = [
+            self.async_chat_completion(messages, **kwargs)
+            for messages in message_batches
+        ]
+        
+        results = await asyncio.gather(*tasks, return_exceptions=True)
+        
+        # Handle any exceptions
+        processed_results = []
+        for i, result in enumerate(results):
+            if isinstance(result, Exception):
+                logger.error(f"Batch completion {i} failed", error=str(result))
+                processed_results.append("")
+            else:
+                processed_results.append(result)
+        
+        return processed_results
+    
+    def estimate_request_cost(
+        self,
+        messages: List[Dict[str, str]],
+        max_completion_tokens: Optional[int] = None
+    ) -> Dict[str, Any]:
+        """Estimate cost for a request before making it."""
+        # Count prompt tokens
+        prompt_text = "\n".join([msg["content"] for msg in messages])
+        prompt_tokens = self.token_manager.count_tokens(prompt_text, self.model)
+        
+        # Estimate completion tokens
+        completion_tokens = max_completion_tokens or self.max_tokens
+        
+        # Calculate cost
+        cost = self.token_manager.estimate_cost(
+            prompt_tokens, completion_tokens, self.model
+        )
+        
+        return {
+            "prompt_tokens": prompt_tokens,
+            "estimated_completion_tokens": completion_tokens,
+            "estimated_total_tokens": prompt_tokens + completion_tokens,
+            "estimated_cost_usd": cost,
+            "model": self.model
+        }
+
+
+# Global service instance
+_openai_service: Optional[OpenAIService] = None
+
+
+def get_openai_service() -> OpenAIService:
+    """Get global OpenAI service instance."""
+    global _openai_service
+    
+    if _openai_service is None:
+        _openai_service = OpenAIService(
+            model=settings.openai.model,
+            temperature=settings.openai.temperature,
+            max_tokens=settings.openai.max_tokens
+        )
+    
+    return _openai_service
+
+
+def create_agent_llm(
+    agent_name: str,
+    temperature: float = 0.1,
+    max_tokens: int = 1000,
+    model: Optional[str] = None
+) -> OpenAIService:
+    """Create OpenAI service instance for specific agent."""
+    return OpenAIService(
+        model=model or settings.openai.model,
+        temperature=temperature,
+        max_tokens=max_tokens,
+        rate_limit_rpm=30  # Lower rate limit per agent
+    )
