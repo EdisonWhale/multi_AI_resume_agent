@@ -13,15 +13,9 @@ services:
       - DEBUG=true
       - LOG_LEVEL=INFO
       - DATABASE_URL=postgresql+asyncpg://postgres:password@postgres:5432/resume_ai
-      - REDIS_URL=redis://redis:6379/0
       - QDRANT_URL=http://qdrant:6333
-      - S3_ENDPOINT_URL=http://minio:9000
-      - S3_ACCESS_KEY_ID=minioadmin
-      - S3_SECRET_ACCESS_KEY=minioadmin
-      - S3_BUCKET_NAME=resume-ai-dev
       - OPENAI_API_KEY=${OPENAI_API_KEY:-your-openai-key-here}
-      - LANGFUSE_SECRET_KEY=${LANGFUSE_SECRET_KEY:-}
-      - LANGFUSE_PUBLIC_KEY=${LANGFUSE_PUBLIC_KEY:-}
+      - SECRET_KEY=${SECRET_KEY:-dev-secret-key}
     volumes:
       - ./src:/app/src
       - ./migrations:/app/migrations
@@ -29,9 +23,7 @@ services:
       - ./data:/app/data
     depends_on:
       - postgres
-      - redis
       - qdrant
-      - minio
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
@@ -60,21 +52,6 @@ services:
       timeout: 5s
       retries: 5
 
-  # Redis cache
-  redis:
-    image: redis:7-alpine
-    container_name: resume-ai-redis
-    ports:
-      - "6379:6379"
-    volumes:
-      - redis_data:/data
-    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
 
   # Qdrant vector database
   qdrant:
@@ -95,68 +72,7 @@ services:
       timeout: 10s
       retries: 3
 
-  # MinIO object storage
-  minio:
-    image: minio/minio:latest
-    container_name: resume-ai-minio
-    ports:
-      - "9000:9000"
-      - "9001:9001"
-    environment:
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
-    volumes:
-      - minio_data:/data
-    command: server /data --console-address ":9001"
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
 
-  # MinIO bucket creation
-  minio-setup:
-    image: minio/mc:latest
-    container_name: resume-ai-minio-setup
-    depends_on:
-      - minio
-    entrypoint: >
-      /bin/sh -c "
-      sleep 10;
-      /usr/bin/mc alias set myminio http://minio:9000 minioadmin minioadmin;
-      /usr/bin/mc mb myminio/resume-ai-dev --ignore-existing;
-      /usr/bin/mc policy set public myminio/resume-ai-dev;
-      exit 0;
-      "
-
-  # Langfuse (optional - for LLM observability)
-  langfuse-db:
-    image: postgres:15-alpine
-    container_name: resume-ai-langfuse-db
-    environment:
-      POSTGRES_DB: langfuse
-      POSTGRES_USER: langfuse
-      POSTGRES_PASSWORD: langfuse
-    volumes:
-      - langfuse_db_data:/var/lib/postgresql/data
-    restart: unless-stopped
-    profiles: ["observability"]
-
-  langfuse:
-    image: langfuse/langfuse:latest
-    container_name: resume-ai-langfuse
-    depends_on:
-      - langfuse-db
-    ports:
-      - "3000:3000"
-    environment:
-      DATABASE_URL: postgresql://langfuse:langfuse@langfuse-db:5432/langfuse
-      NEXTAUTH_URL: http://localhost:3000
-      NEXTAUTH_SECRET: langfuse-secret
-      SALT: langfuse-salt
-    restart: unless-stopped
-    profiles: ["observability"]
 
   # Development tools
   adminer:
@@ -169,27 +85,11 @@ services:
     restart: unless-stopped
     profiles: ["tools"]
 
-  # Redis Commander
-  redis-commander:
-    image: rediscommander/redis-commander:latest
-    container_name: resume-ai-redis-commander
-    ports:
-      - "8081:8081"
-    environment:
-      REDIS_HOSTS: local:redis:6379
-    restart: unless-stopped
-    profiles: ["tools"]
 
 volumes:
   postgres_data:
     driver: local
-  redis_data:
-    driver: local
   qdrant_data:
-    driver: local
-  minio_data:
-    driver: local
-  langfuse_db_data:
     driver: local
 
 networks:

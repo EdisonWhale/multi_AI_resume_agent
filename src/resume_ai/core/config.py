@@ -19,13 +19,6 @@ class DatabaseSettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="DATABASE_")
 
 
-class RedisSettings(BaseSettings):
-    """Redis configuration."""
-    
-    url: str = Field("redis://localhost:6379/0", description="Redis connection URL")
-    cache_ttl: int = Field(3600, description="Default cache TTL in seconds")
-    
-    model_config = SettingsConfigDict(env_prefix="REDIS_")
 
 
 class QdrantSettings(BaseSettings):
@@ -38,16 +31,6 @@ class QdrantSettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="QDRANT_")
 
 
-class S3Settings(BaseSettings):
-    """S3/MinIO object storage configuration."""
-    
-    bucket_name: str = Field(..., description="S3 bucket name")
-    region: str = Field("us-east-1", description="S3 region")
-    access_key_id: str = Field(..., description="S3 access key ID")
-    secret_access_key: str = Field(..., description="S3 secret access key")
-    endpoint_url: Optional[str] = Field(None, description="S3 endpoint URL (for MinIO)")
-    
-    model_config = SettingsConfigDict(env_prefix="S3_")
 
 
 class OpenAISettings(BaseSettings):
@@ -112,34 +95,10 @@ class ScrapingSettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="JD_")
 
 
-class ObservabilitySettings(BaseSettings):
-    """Observability and monitoring configuration."""
-    
-    langfuse_secret_key: Optional[str] = Field(None, description="Langfuse secret key")
-    langfuse_public_key: Optional[str] = Field(None, description="Langfuse public key")
-    langfuse_host: str = Field("https://cloud.langfuse.com", description="Langfuse host")
-    
-    sentry_dsn: Optional[str] = Field(None, description="Sentry DSN")
-    sentry_environment: str = Field("development", description="Sentry environment")
-    
-    otel_service_name: str = Field("resume-ai", description="OpenTelemetry service name")
-    otel_exporter_endpoint: str = Field(
-        "http://localhost:4318", 
-        description="OTEL exporter endpoint"
-    )
-    
-    model_config = SettingsConfigDict(env_prefix="")
 
 
 
 
-class RateLimitSettings(BaseSettings):
-    """Rate limiting configuration."""
-    
-    requests_per_minute: int = Field(60, description="Requests per minute")
-    burst: int = Field(10, description="Burst limit")
-    
-    model_config = SettingsConfigDict(env_prefix="RATE_LIMIT_")
 
 
 class WorkflowSettings(BaseSettings):
@@ -187,16 +146,12 @@ class Settings(BaseSettings):
     
     # Nested settings
     database: DatabaseSettings = Field(default_factory=DatabaseSettings)
-    redis: RedisSettings = Field(default_factory=RedisSettings)
     qdrant: QdrantSettings = Field(default_factory=QdrantSettings)
-    s3: S3Settings = Field(default_factory=S3Settings)
     openai: OpenAISettings = Field(default_factory=OpenAISettings)
     local_llm: LocalLLMSettings = Field(default_factory=LocalLLMSettings)
     langgraph: LangGraphSettings = Field(default_factory=LangGraphSettings)
     processing: ProcessingSettings = Field(default_factory=ProcessingSettings)
     scraping: ScrapingSettings = Field(default_factory=ScrapingSettings)
-    observability: ObservabilitySettings = Field(default_factory=ObservabilitySettings)
-    rate_limit: RateLimitSettings = Field(default_factory=RateLimitSettings)
     workflow: WorkflowSettings = Field(default_factory=WorkflowSettings)
     features: FeatureFlags = Field(default_factory=FeatureFlags)
     

@@ -41,9 +41,7 @@ dev-api-only:
 	@echo "🚀 Starting API-only development environment..."
 	@echo "Make sure your external services are running:"
 	@echo "  - PostgreSQL"
-	@echo "  - Redis" 
-	@echo "  - Qdrant"
-	@echo "  - MinIO/S3"
+	@echo "  - Qdrant (optional)"
 	@echo ""
 	docker-compose -f docker-compose.api-only.yml up --build
 	@echo "✅ API-only environment ready!"
@@ -128,11 +126,5 @@ logs-api:
 logs-db:
 	docker-compose logs -f postgres
 
-logs-redis:
-	docker-compose logs -f redis
-
 logs-qdrant:
 	docker-compose logs -f qdrant
-
-logs-minio:
-	docker-compose logs -f minio

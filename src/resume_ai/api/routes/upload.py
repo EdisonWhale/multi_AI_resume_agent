@@ -13,7 +13,6 @@ from fastapi import (
 from pydantic import BaseModel
 
 from ...core.config import settings
-from ...core.dependencies import get_s3_client
 from ...core.exceptions import FileProcessingError, ValidationError
 from ...core.logging import get_logger
 
@@ -77,8 +76,7 @@ async def get_supported_file_types():
 @router.post("/resume", response_model=FileUploadResponse)
 async def upload_resume(
     file: UploadFile = File(...),
-    auto_process: bool = True,
-    s3_client = Depends(get_s3_client)
+    auto_process: bool = True
 ):
     """Upload a resume file for processing."""
     logger.info(
@@ -97,15 +95,10 @@ async def upload_resume(
         import uuid
         file_id = str(uuid.uuid4())
         
-        # Store file content
+        # Store file content in memory (POC mode - no persistent storage)
         file_content = await file.read()
         
-        # TODO: Upload to S3/MinIO
-        # s3_key = f"uploads/{current_user['id']}/{file_id}/{file.filename}"
-        # await s3_client.upload_file(file_content, s3_key)
-        
-        # TODO: Save file metadata to database
-        # file_record = await save_file_metadata(...)
+        # POC: Process file directly in memory without persistent storage
         
         # TODO: Start parsing workflow if auto_process is True
         resume_version_id = None

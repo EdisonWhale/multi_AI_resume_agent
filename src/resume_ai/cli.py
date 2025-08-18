@@ -169,9 +169,8 @@ def show_config():
     typer.echo(f"Log Level: {settings.log_level}")
     typer.echo(f"API Host: {settings.api_host}:{settings.api_port}")
     typer.echo(f"Database URL: {settings.database.url.split('@')[-1]}")  # Hide credentials
-    typer.echo(f"Redis URL: {settings.redis.url}")
     typer.echo(f"Qdrant URL: {settings.qdrant.url}")
-    typer.echo(f"S3 Bucket: {settings.s3.bucket_name}")
+    typer.echo("Note: Redis and S3 removed for POC")
 
 
 if __name__ == "__main__":

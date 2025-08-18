@@ -2,6 +2,7 @@
 
 from typing import AsyncGenerator
 
+from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .config import settings
@@ -25,18 +26,6 @@ async def get_database_session() -> AsyncGenerator[AsyncSession, None]:
 
 
 
-async def get_redis_client():
-    """Get Redis client dependency."""
-    from ..services.cache import get_redis_client
-    
-    try:
-        return await get_redis_client()
-    except Exception as e:
-        # Redis is optional, log warning but don't fail
-        from .logging import get_logger
-        logger = get_logger(__name__)
-        logger.warning("Redis unavailable", error=str(e))
-        return None
 
 
 async def get_qdrant_client():
@@ -52,17 +41,6 @@ async def get_qdrant_client():
         ) from e
 
 
-async def get_s3_client():
-    """Get S3 client dependency."""
-    from ..services.storage import get_s3_client
-    
-    try:
-        return await get_s3_client()
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="File storage unavailable"
-        ) from e
 
 
 def get_settings():
