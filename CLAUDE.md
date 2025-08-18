@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-This is an AI-powered resume optimization platform that uses LangGraph for multi-agent orchestration to transform resumes for ATS (Applicant Tracking System) compatibility and job matching.
+This is an AI-powered resume optimization platform that uses LangGraph for multi-agent orchestration to transform resumes for ATS (Applicant Tracking System) compatibility and job matching. The system is currently in active development with core infrastructure and workflow orchestration implemented.
 
 ## Architecture
 
@@ -49,31 +49,93 @@ Composite scoring system:
 - OpenAI text-embedding-3-large for semantic similarity
 - Cross-encoder reranking for precision
 
+## Development Status
+
+The project is in active development with the following components implemented:
+
+### ✅ Completed
+- **Core Infrastructure**: FastAPI application with async support
+- **Database Layer**: PostgreSQL with SQLAlchemy models and Alembic migrations
+- **Workflow Orchestration**: LangGraph master workflow with checkpointing
+- **Agent Framework**: Base agent classes and specialized agent structures
+- **API Routes**: Authentication, upload, workflow, and resume management endpoints
+- **Docker Setup**: Complete containerized development environment
+- **Observability**: Structured logging and error handling framework
+- **Configuration**: Environment-based configuration system
+
+### 🚧 In Progress
+- **Agent Implementations**: Most agents have scaffolding but need full LLM integration
+- **Database Schemas**: Core models defined, refinement ongoing
+- **Vector Store Integration**: Qdrant setup complete, search implementation pending
+- **File Processing**: Upload handling implemented, document parsing integration needed
+
+### ⏳ Planned
+- **Authentication System**: JWT implementation and user management
+- **Frontend Interface**: User interface for workflow interaction
+- **Production Deployment**: Kubernetes manifests and CI/CD pipeline
+- **Advanced Analytics**: User engagement and optimization metrics
+
 ## Development Workflow
 
-Since this is a planning-stage project, development commands will be added as implementation progresses.
+### Available Commands
+```bash
+# Development environment
+make dev          # Start complete development stack
+make setup        # Initial development setup
+make health       # Check service health
+
+# Code quality
+make test         # Run test suite
+make lint         # Code linting
+make format       # Code formatting
+make check        # Complete quality check
+
+# Database operations
+make migration    # Create new migration
+make migrate      # Apply migrations
+make rollback     # Rollback last migration
+
+# Docker operations
+make build        # Build Docker images
+make logs         # View service logs
+make shell        # Access API container shell
+```
 
 ## Agent Specifications
 
-### Parsing Agent
+### Parsing Agent (`src/resume_ai/agents/parsing/`)
+- **Status**: Framework implemented, LLM integration pending
 - **Tools**: Unstructured, PyMuPDF, Tesseract OCR
 - **Output**: Structured JSON-Resume with position mapping
 - **Handles**: PDF/DOCX/TXT/images
+- **Implementation**: Agent base class and schema structures complete
 
-### ATS Matching Agent
+### ATS Matching Agent (`src/resume_ai/agents/ats/`)
+- **Status**: Core logic designed, scoring algorithm ready for implementation
 - **Purpose**: Explainable scoring with evidence
 - **Components**: BM25 baseline + embedding enhancement + reranking
 - **Output**: Overall score, subscores, gap analysis, evidence spans
+- **Algorithm**: 35% keyword + 30% semantic + 15% quantification + 10% seniority + 10% requirements
 
-### Rewrite Agent
+### HR Review Agent (`src/resume_ai/agents/hr/`)
+- **Status**: Schema and analyzer framework complete
+- **Purpose**: Professional feedback and hire likelihood assessment
+- **Output**: Strengths, issues, priority fixes, interview talking points
+- **Features**: Technical fit scoring, experience level assessment, culture fit indicators
+
+### Rewrite Agent (`src/resume_ai/agents/rewrite/`)
+- **Status**: JSONPatch framework implemented, optimization engine pending
 - **Purpose**: Generate bullet point variants with JSONPatch
 - **Constraints**: No fabricated metrics, user confirmation required
 - **Output**: 2-3 variants per bullet with keywords/rationale
+- **Features**: Impact scoring, keyword integration, quantification addition
 
-### Fact-Check Agent
+### Fact-Check Agent (`src/resume_ai/agents/factcheck/`)
+- **Status**: Validation framework complete, rule engine ready
 - **Purpose**: Consistency validation and hallucination prevention
 - **Methods**: Rule-based checks + LLM verification
 - **Flags**: Time conflicts, technical inconsistencies, exaggerated claims
+- **Validators**: Date consistency, employment overlap, skill validation
 
 ## Data Models
 

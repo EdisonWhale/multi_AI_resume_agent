@@ -1,60 +1,74 @@
 # Resume AI - AI-Powered Resume Optimization Platform
 
-An intelligent resume optimization platform that uses multi-agent orchestration to transform resumes for ATS compatibility and job matching.
+An intelligent resume optimization platform that uses LangGraph multi-agent orchestration to transform resumes for ATS (Applicant Tracking System) compatibility and job matching. The system provides evidence-based resume improvements with explainable scoring and human-in-the-loop validation.
 
 ## 🚀 Features
 
-- **Multi-Agent Architecture**: LangGraph orchestrator with specialized agents
-- **ATS Optimization**: Intelligent keyword matching and semantic analysis  
-- **Document Processing**: Support for PDF, DOCX, TXT, and image uploads
-- **Vector Search**: Qdrant-powered semantic search and matching
-- **Real-time Workflows**: Interactive workflow execution with human-in-the-loop
-- **Modern Stack**: FastAPI, PostgreSQL, Redis, Docker-ready
+- **Multi-Agent Architecture**: LangGraph orchestrator managing specialized agents for parsing, ATS analysis, HR review, rewriting, and fact-checking
+- **ATS Optimization**: Composite scoring system using BM25 + semantic similarity with keyword coverage analysis
+- **Document Processing**: Support for PDF, DOCX, TXT, and image uploads with OCR capabilities
+- **Vector Search**: Qdrant-powered hybrid search (BM25 + embeddings) with cross-encoder reranking
+- **Real-time Workflows**: Interactive workflow execution with pause/resume and human-in-the-loop validation
+- **Observability**: Complete LLM call tracing with Langfuse, OpenTelemetry, and Sentry integration
+- **JSON Resume Standard**: Uses JSON Resume format with coordinate mapping for UI highlighting
+- **Fact Checking**: Consistency validation and hallucination prevention
 
 ## 🏗️ Architecture
 
 ```
-[User] --> [FastAPI API]
-              |
-              v
-    [LangGraph Orchestrator]
-              |
-    ┌─────────┼─────────┐
-    v         v         v
-[Parsing   [ATS      [Rewrite
- Agent]    Agent]    Agent]
-    |         |         |
-    v         v         v
-[File     [Vector   [Content
- Store]    Store]   Cache]
+Upload → Parse → Normalize → ATS Match → HR Review → Rewrite → Fact Check → Style → Export
 ```
 
-### Core Components
+### Data Flow
+```
+[User Upload] → [FastAPI API] → [LangGraph Master Workflow]
+                                         |
+                     ┌───────────────────┼───────────────────┐
+                     v                   v                   v
+              [Parsing Agent]     [ATS Agent]        [HR Review Agent]
+              (Unstructured,      (BM25 + Embedding  (Professional
+               PyMuPDF, OCR)       Similarity)        Assessment)
+                     |                   |                   |
+                     v                   v                   v
+              [JSON Resume]       [ATS Report]        [HR Feedback]
+                     |                   |                   |
+                     └───────────────────┼───────────────────┘
+                                         v
+                                [Rewrite Agent] → [Fact Check Agent]
+                                (JSONPatch       (Consistency
+                                 Suggestions)     Validation)
+                                         |
+                                         v
+                                [Human Approval] → [Apply Changes]
+```
 
-- **Master Agent**: LangGraph-based workflow orchestration
-- **Parsing Agent**: Document extraction (Unstructured + OCR)
-- **ATS Matching Agent**: BM25 + semantic similarity scoring
-- **HR Review Agent**: Professional feedback and recommendations
-- **Rewrite Agent**: Content optimization with JSONPatch
-- **Fact-check Agent**: Consistency validation
+### Core Agents
+
+- **Parsing Agent**: Document extraction with coordinate mapping (Unstructured, PyMuPDF, Tesseract OCR)
+- **ATS Matching Agent**: Composite scoring (35% keyword + 30% semantic + 15% quantification + 10% seniority + 10% requirements)
+- **HR Review Agent**: Professional feedback with hire likelihood assessment
+- **Rewrite Agent**: Content optimization with evidence-based suggestions and JSONPatch operations
+- **Fact-check Agent**: Consistency validation using rule-based checks + LLM verification
 
 ### Tech Stack
 
-- **API**: FastAPI with async support
-- **Orchestration**: LangGraph for multi-agent workflows
-- **Database**: PostgreSQL with async SQLAlchemy
-- **Vector DB**: Qdrant for semantic search
-- **Cache**: Redis for session and result caching
-- **Storage**: S3/MinIO for file storage
-- **LLM**: OpenAI GPT models with local fallback
-- **Observability**: Langfuse + OpenTelemetry
+- **API**: FastAPI with async support, automatic OpenAPI documentation
+- **Orchestration**: LangGraph for stateful multi-agent workflows with checkpointing
+- **Database**: PostgreSQL with async SQLAlchemy, Alembic migrations
+- **Vector DB**: Qdrant for hybrid search (BM25 + text-embedding-3-large)
+- **Cache**: Redis for session state and result caching
+- **Storage**: S3/MinIO for secure file storage with encryption
+- **LLM**: OpenAI GPT models with local model fallback strategy
+- **Observability**: Langfuse (LLM tracing), OpenTelemetry (distributed tracing), Sentry (error monitoring)
 
 ## 🛠️ Quick Start
 
 ### Prerequisites
 
-- Docker & Docker Compose
-- OpenAI API key (or local LLM setup)
+- **Docker & Docker Compose**: Version 3.8+ required
+- **OpenAI API Key**: For LLM agents (required)
+- **Python 3.11+**: If running without Docker
+- **Git**: For version control
 
 ### Development Setup
 
@@ -62,64 +76,111 @@ An intelligent resume optimization platform that uses multi-agent orchestration 
    ```bash
    git clone <repository>
    cd resume-ai
+   chmod +x scripts/dev-setup.sh
    make setup
    ```
 
 2. **Configure environment**:
    ```bash
+   # Copy example environment file
    cp .env.example .env
-   # Edit .env with your API keys and settings
+   
+   # Edit .env with your settings (minimum required):
+   # OPENAI_API_KEY=your-openai-api-key-here
+   # LANGFUSE_SECRET_KEY=optional-for-observability
+   # LANGFUSE_PUBLIC_KEY=optional-for-observability
    ```
 
 3. **Start development environment**:
    ```bash
+   # This will build images, start services, and run migrations
    make dev
    ```
 
 4. **Access services**:
-   - API: http://localhost:8000
-   - API Docs: http://localhost:8000/docs
-   - Database Admin: http://localhost:8080
-   - Redis Commander: http://localhost:8081
-   - MinIO Console: http://localhost:9001
+   - **API**: http://localhost:8000
+   - **API Documentation**: http://localhost:8000/docs
+   - **Database Admin (Adminer)**: http://localhost:8080 (user: postgres, password: password, server: postgres, database: resume_ai)
+   - **Redis Commander**: http://localhost:8081
+   - **MinIO Console**: http://localhost:9001 (admin/minioadmin)
+   - **Qdrant Dashboard**: http://localhost:6333/dashboard
 
 ### Manual Setup
 
-If you prefer manual setup:
+If you prefer step-by-step manual setup:
 
 ```bash
-# Start services
+# 1. Start all services
 docker-compose up -d
 
-# Run migrations
+# 2. Wait for services to be ready (check health)
+docker-compose ps
+
+# 3. Run database migrations
 docker-compose exec api python -m resume_ai.cli migrate
 
-# Check health
+# 4. Verify health
 docker-compose exec api python -m resume_ai.cli check-health
+
+# 5. View logs
+docker-compose logs -f api
+```
+
+### Local Development (without Docker)
+
+```bash
+# 1. Install Python 3.11+
+# 2. Create virtual environment
+python -m venv venv
+source venv/bin/activate  # On Windows: venv\Scripts\activate
+
+# 3. Install dependencies
+pip install -e ".[dev]"
+
+# 4. Set up external services (PostgreSQL, Redis, Qdrant)
+# You'll need to install and configure these separately
+
+# 5. Run migrations
+python -m resume_ai.cli migrate
+
+# 6. Start the application
+python -m resume_ai.main
 ```
 
 ## 📋 Usage
 
 ### API Endpoints
 
+The API follows RESTful conventions and provides comprehensive OpenAPI documentation at `/docs`.
+
+#### Core Endpoints
+- `GET /health` - Health check endpoint
+- `GET /docs` - Interactive API documentation (Swagger UI)
+- `GET /redoc` - Alternative API documentation
+
 #### Authentication
 - `POST /api/v1/auth/login` - User authentication
+- `POST /api/v1/auth/refresh` - Refresh access token
 - `GET /api/v1/auth/profile` - Get user profile
+- `POST /api/v1/auth/logout` - User logout
 
 #### File Upload
-- `POST /api/v1/upload/resume` - Upload resume file
-- `GET /api/v1/upload/supported-types` - Get supported file types
+- `POST /api/v1/upload/resume` - Upload resume file (PDF, DOCX, TXT, images)
+- `GET /api/v1/upload/supported-types` - Get supported file types and limits
+- `GET /api/v1/upload/{file_id}/status` - Check upload processing status
 
 #### Workflow Management
 - `POST /api/v1/workflow/start` - Start optimization workflow
-- `GET /api/v1/workflow/{id}` - Get workflow status
-- `POST /api/v1/workflow/{id}/apply-patch` - Apply suggested changes
+- `GET /api/v1/workflow/{workflow_id}` - Get workflow status and progress
+- `POST /api/v1/workflow/{workflow_id}/resume` - Resume paused workflow with user input
+- `POST /api/v1/workflow/{workflow_id}/cancel` - Cancel running workflow
 
 #### Resume Management
-- `GET /api/v1/resume` - List user resumes
-- `GET /api/v1/resume/{id}/versions` - Get resume versions
-- `POST /api/v1/resume/{id}/apply-patch` - Apply patches
-- `GET /api/v1/resume/{id}/export/{version}` - Export resume
+- `GET /api/v1/resume` - List user resumes with metadata
+- `GET /api/v1/resume/{resume_id}` - Get resume details
+- `GET /api/v1/resume/{resume_id}/versions` - Get all resume versions
+- `POST /api/v1/resume/{resume_id}/apply-patch` - Apply JSONPatch operations
+- `GET /api/v1/resume/{resume_id}/export/{version_id}` - Export resume in various formats
 
 ### CLI Commands
 
