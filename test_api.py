@@ -102,8 +102,7 @@ class ResumeAITester:
         try:
             response = await self.client.post(
                 f"{self.base_url}/api/v1/workflow/start",
-                json=payload,
-                headers={"Authorization": "Bearer test-token"}  # Mock auth for testing
+                json=payload
             )
             
             if response.status_code == 200:
@@ -127,8 +126,7 @@ class ResumeAITester:
         
         try:
             response = await self.client.get(
-                f"{self.base_url}/api/v1/workflow/{workflow_id}",
-                headers={"Authorization": "Bearer test-token"}
+                f"{self.base_url}/api/v1/workflow/{workflow_id}"
             )
             
             if response.status_code == 200:
@@ -162,8 +160,7 @@ class ResumeAITester:
                 response = await self.client.post(
                     f"{self.base_url}/api/v1/workflow/upload",
                     files=files,
-                    data=data,
-                    headers={"Authorization": "Bearer test-token"}
+                    data=data
                 )
             
             if response.status_code == 200:

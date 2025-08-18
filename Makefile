@@ -6,12 +6,13 @@ help:
 	@echo "Resume AI Development Commands:"
 	@echo ""
 	@echo "Development:"
-	@echo "  make dev       - Start development environment"
-	@echo "  make setup     - Initial development setup"
-	@echo "  make test      - Run tests"
-	@echo "  make lint      - Run linting"
-	@echo "  make format    - Format code"
-	@echo "  make check     - Run all checks (lint + test)"
+	@echo "  make dev            - Start full development environment"
+	@echo "  make dev-api-only   - Start API only (for external services)"
+	@echo "  make setup          - Initial development setup"
+	@echo "  make test           - Run tests"
+	@echo "  make lint           - Run linting"
+	@echo "  make format         - Format code"
+	@echo "  make check          - Run all checks (lint + test)"
 	@echo ""
 	@echo "Database:"
 	@echo "  make migration - Create new migration"
@@ -32,6 +33,20 @@ help:
 # Development environment
 dev: up migrate
 	@echo "✅ Development environment ready!"
+	@echo "API: http://localhost:8000"
+	@echo "Docs: http://localhost:8000/docs"
+
+# API-only development (for external services)
+dev-api-only:
+	@echo "🚀 Starting API-only development environment..."
+	@echo "Make sure your external services are running:"
+	@echo "  - PostgreSQL"
+	@echo "  - Redis" 
+	@echo "  - Qdrant"
+	@echo "  - MinIO/S3"
+	@echo ""
+	docker-compose -f docker-compose.api-only.yml up --build
+	@echo "✅ API-only environment ready!"
 	@echo "API: http://localhost:8000"
 	@echo "Docs: http://localhost:8000/docs"
 

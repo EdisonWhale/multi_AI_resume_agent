@@ -10,7 +10,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, UploadFi
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from ...core.dependencies import require_authenticated_user, get_openai_service, get_database, get_vector_store
+from ...core.dependencies import get_openai_service, get_database, get_vector_store
 from ...core.exceptions import WorkflowError, ResourceNotFoundError
 from ...core.logging import get_logger
 from ...services.llm import OpenAIService
@@ -116,7 +116,6 @@ async def upload_resume(
     file: UploadFile = File(...),
     job_description: Optional[str] = None,
     background_tasks: BackgroundTasks = BackgroundTasks(),
-    current_user: dict = Depends(require_authenticated_user),
     openai_service: OpenAIService = Depends(get_openai_service),
     db_service: DatabaseService = Depends(get_database),
     vector_service: VectorStoreService = Depends(get_vector_store)
@@ -147,7 +146,7 @@ async def upload_resume(
             file.filename,
             file.content_type,
             request,
-            current_user["id"],
+            "demo_user",
             openai_service,
             db_service,
             vector_service
@@ -159,7 +158,7 @@ async def upload_resume(
             "current_agent": "parsing_agent",
             "progress_percentage": 0.0,
             "created_at": datetime.utcnow().isoformat(),
-            "user_id": current_user["id"],
+            "user_id": "demo_user",
             "agents": []
         }
         
@@ -185,7 +184,6 @@ async def upload_resume(
 async def start_workflow(
     request: WorkflowRequest,
     background_tasks: BackgroundTasks,
-    current_user: dict = Depends(require_authenticated_user),
     openai_service: OpenAIService = Depends(get_openai_service),
     db_service: DatabaseService = Depends(get_database),
     vector_service: VectorStoreService = Depends(get_vector_store)
@@ -196,7 +194,7 @@ async def start_workflow(
         resume_version_id=request.resume_version_id,
         has_job_url=bool(request.job_url),
         has_job_text=bool(request.job_text),
-        user_id=current_user["id"]
+        user_id="demo_user"
     )
     
     try:
@@ -207,7 +205,7 @@ async def start_workflow(
             _execute_text_workflow,
             workflow_id,
             request,
-            current_user["id"],
+            "demo_user",
             openai_service,
             db_service,
             vector_service
@@ -219,7 +217,7 @@ async def start_workflow(
             "current_agent": "parsing_agent",
             "progress_percentage": 0.0,
             "created_at": datetime.utcnow().isoformat(),
-            "user_id": current_user["id"],
+            "user_id": "demo_user",
             "agents": []
         }
         
@@ -247,8 +245,7 @@ async def start_workflow(
 
 @router.get("/{workflow_id}", response_model=WorkflowTrace)
 async def get_workflow_status(
-    workflow_id: str,
-    current_user: dict = Depends(require_authenticated_user)
+    workflow_id: str
 ):
     """Get workflow status and execution trace."""
     logger.info("Workflow status requested", workflow_id=workflow_id)
@@ -262,12 +259,7 @@ async def get_workflow_status(
         
         workflow_data = _active_workflows[workflow_id]
         
-        # Check user access
-        if workflow_data["user_id"] != current_user["id"]:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Access denied"
-            )
+        # Demo mode: skip user access check
         
         return WorkflowTrace(
             workflow_id=workflow_id,
@@ -298,8 +290,7 @@ async def get_workflow_status(
 
 @router.post("/{workflow_id}/pause")
 async def pause_workflow(
-    workflow_id: str,
-    current_user: dict = Depends(require_authenticated_user)
+    workflow_id: str
 ):
     """Pause a running workflow."""
     logger.info("Workflow pause requested", workflow_id=workflow_id)
@@ -319,8 +310,7 @@ async def pause_workflow(
 
 @router.post("/{workflow_id}/resume")
 async def resume_workflow(
-    workflow_id: str,
-    current_user: dict = Depends(require_authenticated_user)
+    workflow_id: str
 ):
     """Resume a paused workflow."""
     logger.info("Workflow resume requested", workflow_id=workflow_id)
@@ -340,8 +330,7 @@ async def resume_workflow(
 
 @router.post("/{workflow_id}/cancel")
 async def cancel_workflow(
-    workflow_id: str,
-    current_user: dict = Depends(require_authenticated_user)
+    workflow_id: str
 ):
     """Cancel a workflow."""
     logger.info("Workflow cancellation requested", workflow_id=workflow_id)
@@ -363,8 +352,7 @@ async def cancel_workflow(
 @router.post("/{workflow_id}/apply-patch")
 async def apply_patch(
     workflow_id: str,
-    patch_request: PatchApplication,
-    current_user: dict = Depends(require_authenticated_user)
+    patch_request: PatchApplication
 ):
     """Apply or reject a suggested patch."""
     logger.info(
@@ -403,16 +391,10 @@ async def apply_patch(
 async def list_user_workflows(
     user_id: str,
     limit: int = 20,
-    offset: int = 0,
-    current_user: dict = Depends(require_authenticated_user)
+    offset: int = 0
 ):
     """List workflows for a user."""
-    # Ensure user can only access their own workflows
-    if user_id != current_user["id"]:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Access denied"
-        )
+    # Demo mode: skip user access check
     
     logger.info("User workflows requested", user_id=user_id, limit=limit, offset=offset)
     

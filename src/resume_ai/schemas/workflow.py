@@ -113,7 +113,7 @@ class WorkflowState(BaseModel):
     
     # Workflow metadata
     workflow_id: str = Field(..., description="Unique workflow identifier")
-    user_id: str = Field(..., description="User identifier")
+    user_id: str = Field("demo_user", description="User identifier (demo mode)")
     status: WorkflowStatus = Field(WorkflowStatus.PENDING, description="Current status")
     
     # Configuration

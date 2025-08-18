@@ -131,15 +131,6 @@ class ObservabilitySettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="")
 
 
-class AuthSettings(BaseSettings):
-    """Authentication configuration."""
-    
-    jwt_secret_key: str = Field(..., description="JWT secret key")
-    jwt_algorithm: str = Field("HS256", description="JWT algorithm")
-    jwt_expire_minutes: int = Field(30, description="JWT expiration time")
-    refresh_token_expire_days: int = Field(7, description="Refresh token expiration")
-    
-    model_config = SettingsConfigDict(env_prefix="JWT_")
 
 
 class RateLimitSettings(BaseSettings):
@@ -205,7 +196,6 @@ class Settings(BaseSettings):
     processing: ProcessingSettings = Field(default_factory=ProcessingSettings)
     scraping: ScrapingSettings = Field(default_factory=ScrapingSettings)
     observability: ObservabilitySettings = Field(default_factory=ObservabilitySettings)
-    auth: AuthSettings = Field(default_factory=AuthSettings)
     rate_limit: RateLimitSettings = Field(default_factory=RateLimitSettings)
     workflow: WorkflowSettings = Field(default_factory=WorkflowSettings)
     features: FeatureFlags = Field(default_factory=FeatureFlags)

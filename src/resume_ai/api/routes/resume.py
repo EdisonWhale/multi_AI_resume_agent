@@ -7,7 +7,6 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from ...core.dependencies import require_authenticated_user
 from ...core.exceptions import ResourceNotFoundError, ValidationError
 from ...core.logging import get_logger
 
@@ -77,13 +76,12 @@ class ApplyPatchRequest(BaseModel):
 @router.get("", response_model=ResumeListResponse)
 async def list_resumes(
     limit: int = Query(20, ge=1, le=100),
-    offset: int = Query(0, ge=0),
-    current_user: dict = Depends(require_authenticated_user)
+    offset: int = Query(0, ge=0)
 ):
     """List user's resumes."""
     logger.info(
         "Resume list requested",
-        user_id=current_user["id"],
+        user_id="demo_user",
         limit=limit,
         offset=offset
     )
@@ -102,7 +100,7 @@ async def list_resumes(
     except Exception as e:
         logger.error(
             "Failed to list resumes",
-            user_id=current_user["id"],
+            user_id="demo_user",
             error=str(e)
         )
         raise HTTPException(
@@ -113,8 +111,7 @@ async def list_resumes(
 
 @router.get("/{resume_id}", response_model=ResumeMetadata)
 async def get_resume(
-    resume_id: str,
-    current_user: dict = Depends(require_authenticated_user)
+    resume_id: str
 ):
     """Get resume metadata."""
     logger.info("Resume metadata requested", resume_id=resume_id)
@@ -128,7 +125,7 @@ async def get_resume(
         
         return ResumeMetadata(
             id=resume_id,
-            owner_id=current_user["id"],
+            owner_id="demo_user",
             title="Software Engineer Resume",
             current_version_id="version_1",
             version_count=1,
@@ -147,8 +144,7 @@ async def get_resume(
 
 @router.get("/{resume_id}/versions", response_model=List[ResumeVersion])
 async def get_resume_versions(
-    resume_id: str,
-    current_user: dict = Depends(require_authenticated_user)
+    resume_id: str
 ):
     """Get all versions of a resume."""
     logger.info("Resume versions requested", resume_id=resume_id)
@@ -173,7 +169,7 @@ async def get_resume_versions(
                     "work": []
                 },
                 created_at=datetime.utcnow().isoformat(),
-                created_by=current_user["id"],
+                created_by="demo_user",
                 change_summary="Initial version",
                 ats_score=75.5
             )
@@ -190,8 +186,7 @@ async def get_resume_versions(
 @router.get("/{resume_id}/version/{version_id}", response_model=ResumeVersion)
 async def get_resume_version(
     resume_id: str,
-    version_id: str,
-    current_user: dict = Depends(require_authenticated_user)
+    version_id: str
 ):
     """Get specific resume version."""
     logger.info(
@@ -249,8 +244,7 @@ async def get_resume_version(
 
 @router.get("/{resume_id}/patches", response_model=List[PatchDetails])
 async def get_resume_patches(
-    resume_id: str,
-    current_user: dict = Depends(require_authenticated_user)
+    resume_id: str
 ):
     """Get all patches for a resume."""
     logger.info("Resume patches requested", resume_id=resume_id)
@@ -291,8 +285,7 @@ async def get_resume_patches(
 @router.post("/{resume_id}/apply-patch")
 async def apply_patch(
     resume_id: str,
-    request: ApplyPatchRequest,
-    current_user: dict = Depends(require_authenticated_user)
+    request: ApplyPatchRequest
 ):
     """Apply a patch to create a new resume version."""
     logger.info(
@@ -342,8 +335,7 @@ async def apply_patch(
 async def export_resume(
     resume_id: str,
     version_id: str,
-    format: ExportFormat = Query(ExportFormat.PDF),
-    current_user: dict = Depends(require_authenticated_user)
+    format: ExportFormat = Query(ExportFormat.PDF)
 ):
     """Export resume in specified format."""
     logger.info(
@@ -406,8 +398,7 @@ async def export_resume(
 
 @router.delete("/{resume_id}")
 async def delete_resume(
-    resume_id: str,
-    current_user: dict = Depends(require_authenticated_user)
+    resume_id: str
 ):
     """Delete a resume and all its versions."""
     logger.info("Resume deletion requested", resume_id=resume_id)

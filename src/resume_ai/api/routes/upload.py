@@ -13,7 +13,7 @@ from fastapi import (
 from pydantic import BaseModel
 
 from ...core.config import settings
-from ...core.dependencies import require_authenticated_user, get_s3_client
+from ...core.dependencies import get_s3_client
 from ...core.exceptions import FileProcessingError, ValidationError
 from ...core.logging import get_logger
 
@@ -78,7 +78,6 @@ async def get_supported_file_types():
 async def upload_resume(
     file: UploadFile = File(...),
     auto_process: bool = True,
-    current_user: dict = Depends(require_authenticated_user),
     s3_client = Depends(get_s3_client)
 ):
     """Upload a resume file for processing."""
@@ -87,7 +86,7 @@ async def upload_resume(
         filename=file.filename,
         content_type=file.content_type,
         file_size=file.size,
-        user_id=current_user["id"]
+        user_id="demo_user"
     )
     
     try:
@@ -154,14 +153,13 @@ async def upload_resume(
 
 @router.post("/job-description", response_model=FileUploadResponse)
 async def upload_job_description(
-    file: UploadFile = File(...),
-    current_user: dict = Depends(require_authenticated_user)
+    file: UploadFile = File(...)
 ):
     """Upload a job description file."""
     logger.info(
         "Job description upload started",
         filename=file.filename,
-        user_id=current_user["id"]
+        user_id="demo_user"
     )
     
     try:
@@ -200,11 +198,10 @@ async def upload_job_description(
 
 @router.delete("/{file_id}")
 async def delete_file(
-    file_id: str,
-    current_user: dict = Depends(require_authenticated_user)
+    file_id: str
 ):
     """Delete an uploaded file."""
-    logger.info("File deletion requested", file_id=file_id, user_id=current_user["id"])
+    logger.info("File deletion requested", file_id=file_id, user_id="demo_user")
     
     # TODO: Implement file deletion
     # - Remove from S3/MinIO
