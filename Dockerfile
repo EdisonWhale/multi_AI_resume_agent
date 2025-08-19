@@ -5,7 +5,9 @@ FROM python:3.11-slim as base
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
-    PIP_DISABLE_PIP_VERSION_CHECK=1
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    DISPLAY=:0 \
+    QT_X11_NO_MITSHM=1
 
 # Install system dependencies
 RUN apt-get update && apt-get install -y \
@@ -15,16 +17,18 @@ RUN apt-get update && apt-get install -y \
     libpq-dev \
     tesseract-ocr \
     tesseract-ocr-eng \
-    libgl1-mesa-dri \
+    libgl1 \
     libglib2.0-0 \
     libsm6 \
     libxext6 \
     libxrender-dev \
     libgomp1 \
+    libgthread-2.0-0 \
+    libgtk-3-0 \
     && rm -rf /var/lib/apt/lists/*
 
-# Create app user
-RUN groupadd -r appuser && useradd -r -g appuser appuser
+# Create app user with home directory
+RUN groupadd -r appuser && useradd -r -g appuser -m appuser
 
 # Set work directory
 WORKDIR /app
@@ -38,14 +42,17 @@ RUN pip install --upgrade pip
 # Copy source code first (needed for pyproject.toml to find README.md)
 COPY . .
 
-# Install Python dependencies
-RUN pip install -e ".[dev]"
-
-# Change ownership to appuser
+# Change ownership to appuser before installing
 RUN chown -R appuser:appuser /app
 
-# Switch to app user
+# Switch to app user before installing packages
 USER appuser
+
+# Add user bin to PATH
+ENV PATH="/home/appuser/.local/bin:$PATH"
+
+# Install Python dependencies as appuser
+RUN pip install --user -e ".[dev]"
 
 # Expose port
 EXPOSE 8000
@@ -63,21 +70,24 @@ FROM base as production
 # Copy only necessary files
 COPY pyproject.toml ./
 
-# Install production dependencies
-RUN pip install --upgrade pip && \
-    pip install .
-
-# Copy source code
-COPY src/ ./src/
-COPY migrations/ ./migrations/
-COPY alembic.ini ./
-
-# Create directories for data
+# Create directories and change ownership first
 RUN mkdir -p /app/data /app/logs && \
     chown -R appuser:appuser /app
 
 # Switch to app user
 USER appuser
+
+# Add user bin to PATH
+ENV PATH="/home/appuser/.local/bin:$PATH"
+
+# Install production dependencies as appuser
+RUN pip install --user --upgrade pip && \
+    pip install --user .
+
+# Copy source code
+COPY --chown=appuser:appuser src/ ./src/
+COPY --chown=appuser:appuser migrations/ ./migrations/
+COPY --chown=appuser:appuser alembic.ini ./
 
 # Expose port
 EXPOSE 8000

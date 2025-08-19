@@ -80,15 +80,19 @@ class APIClient:
         # Circuit breaker for fault tolerance
         self.circuit_breaker = CircuitBreaker()
         
-        # HTTP client configuration
-        self.client = httpx.Client(
-            base_url=self.base_url,
-            timeout=self.timeout,
-            headers={
-                "Content-Type": "application/json",
+        # HTTP client configurations for both sync and async
+        client_config = {
+            "base_url": self.base_url,
+            "timeout": self.timeout,
+            "headers": {
                 "User-Agent": "Resume-AI-Frontend/0.1.0"
             }
-        )
+        }
+        
+        # Synchronous client
+        self.client = httpx.Client(**client_config)
+        # Async client for async operations
+        self.async_client = httpx.AsyncClient(**client_config)
         
         logger.info(
             "API client initialized",
@@ -97,7 +101,7 @@ class APIClient:
             max_retries=self.max_retries
         )
     
-    async def _make_request(
+    def _make_request_sync(
         self,
         method: str,
         endpoint: str,
@@ -107,27 +111,13 @@ class APIClient:
         cache_key: Optional[str] = None,
         cache_ttl: Optional[float] = None
     ) -> Dict[str, Any]:
-        """Make HTTP request with comprehensive error handling.
+        """Make synchronous HTTP request with comprehensive error handling."""
         
-        Args:
-            method: HTTP method
-            endpoint: API endpoint
-            data: Request data
-            files: File uploads
-            params: Query parameters
-            cache_key: Cache key for GET requests
-            cache_ttl: Cache TTL in seconds
-            
-        Returns:
-            Response data
-            
-        Raises:
-            APIError: For API-related errors
-        """
         # Check circuit breaker
         if not self.circuit_breaker.can_execute():
             raise APIError(
                 "Service temporarily unavailable",
+                status_code=503,
                 error_code="CIRCUIT_BREAKER_OPEN",
                 user_message="服务暂时不可用，请稍后重试"
             )
@@ -172,13 +162,14 @@ class APIClient:
                 duration_ms = (time.time() - start_time) * 1000
                 
                 # Log API call
-                with logger.bind(**log_api_call(
+                bound_logger = logger.bind(**log_api_call(
                     method=method,
                     url=url,
                     status_code=response.status_code,
                     duration_ms=duration_ms
-                )):
-                    if response.is_success:
+                ))
+                
+                if response.is_success:
                         # Success - record and parse response
                         self.circuit_breaker.record_success()
                         
@@ -199,7 +190,7 @@ class APIClient:
                         logger.info("API request successful")
                         return response_data
                     
-                    else:
+                else:
                         # Handle HTTP errors
                         try:
                             error_data = response.json()
@@ -235,6 +226,7 @@ class APIClient:
                 # Network/connection errors
                 last_exception = APIError(
                     message=f"Network error: {str(e)}",
+                    status_code=0,  # Indicate network/connection error
                     error_code="NETWORK_ERROR",
                     details={"original_error": str(e)}
                 )
@@ -249,6 +241,7 @@ class APIClient:
                 # Unexpected errors
                 last_exception = APIError(
                     message=f"Unexpected error: {str(e)}",
+                    status_code=0,  # Indicate client-side error
                     error_code="UNEXPECTED_ERROR",
                     details={"original_error": str(e)}
                 )
@@ -274,11 +267,240 @@ class APIClient:
         else:
             raise APIError(
                 "API request failed after all retries",
+                status_code=0,  # Indicate client-side retry exhaustion
+                error_code="MAX_RETRIES_EXCEEDED"
+            )
+
+    async def _make_request(
+        self,
+        method: str,
+        endpoint: str,
+        data: Optional[Dict[str, Any]] = None,
+        files: Optional[Dict[str, BinaryIO]] = None,
+        params: Optional[Dict[str, Any]] = None,
+        cache_key: Optional[str] = None,
+        cache_ttl: Optional[float] = None
+    ) -> Dict[str, Any]:
+        """Make HTTP request with comprehensive error handling.
+        
+        Args:
+            method: HTTP method
+            endpoint: API endpoint
+            data: Request data
+            files: File uploads
+            params: Query parameters
+            cache_key: Cache key for GET requests
+            cache_ttl: Cache TTL in seconds
+            
+        Returns:
+            Response data
+            
+        Raises:
+            APIError: For API-related errors
+        """
+        # Check circuit breaker
+        if not self.circuit_breaker.can_execute():
+            raise APIError(
+                "Service temporarily unavailable",
+                status_code=503,
+                error_code="CIRCUIT_BREAKER_OPEN",
+                user_message="服务暂时不可用，请稍后重试"
+            )
+        
+        # Check cache for GET requests
+        if method.upper() == "GET" and cache_key:
+            cached_response = cache_manager.get("api_responses", cache_key)
+            if cached_response is not None:
+                logger.debug("API cache hit", endpoint=endpoint, cache_key=cache_key)
+                return cached_response
+        
+        url = f"{self.base_url.rstrip('/')}/{endpoint.lstrip('/')}"
+        start_time = time.time()
+        
+        # Prepare request
+        kwargs = {
+            "params": params,
+            "timeout": self.timeout
+        }
+        
+        if files:
+            # For file uploads, don't set JSON content type
+            kwargs["files"] = files
+            if data:
+                kwargs["data"] = data
+        elif data:
+            kwargs["json"] = data
+        
+        last_exception = None
+        
+        # Retry logic
+        for attempt in range(self.max_retries + 1):
+            try:
+                logger.debug(
+                    "Making API request",
+                    method=method,
+                    url=url,
+                    attempt=attempt + 1
+                )
+                
+                response = await self.async_client.request(method, url, **kwargs)
+                duration_ms = (time.time() - start_time) * 1000
+                
+                # Log API call
+                bound_logger = logger.bind(**log_api_call(
+                    method=method,
+                    url=url,
+                    status_code=response.status_code,
+                    duration_ms=duration_ms
+                ))
+                
+                if response.is_success:
+                        # Success - record and parse response
+                        self.circuit_breaker.record_success()
+                        
+                        try:
+                            response_data = response.json()
+                        except json.JSONDecodeError:
+                            response_data = {"message": response.text}
+                        
+                        # Cache successful GET responses
+                        if method.upper() == "GET" and cache_key:
+                            cache_manager.set(
+                                "api_responses",
+                                cache_key,
+                                response_data,
+                                cache_ttl
+                            )
+                        
+                        logger.info("API request successful")
+                        return response_data
+                    
+                else:
+                        # Handle HTTP errors
+                        try:
+                            error_data = response.json()
+                            error_message = error_data.get("message", "API request failed")
+                            error_details = error_data.get("details", {})
+                        except json.JSONDecodeError:
+                            error_message = f"HTTP {response.status_code}: {response.text}"
+                            error_details = {}
+                        
+                        api_error = APIError(
+                            message=error_message,
+                            status_code=response.status_code,
+                            response_data=error_data if 'error_data' in locals() else {},
+                            error_code=f"HTTP_{response.status_code}",
+                            details=error_details
+                        )
+                        
+                        # Don't retry on client errors (4xx)
+                        if 400 <= response.status_code < 500:
+                            self.circuit_breaker.record_failure()
+                            logger.error("API client error", error=str(api_error))
+                            raise api_error
+                        
+                        # Retry on server errors (5xx)
+                        last_exception = api_error
+                        logger.warning(
+                            "API server error, retrying",
+                            status_code=response.status_code,
+                            attempt=attempt + 1
+                        )
+            
+            except httpx.RequestError as e:
+                # Network/connection errors
+                last_exception = APIError(
+                    message=f"Network error: {str(e)}",
+                    status_code=0,  # Indicate network/connection error
+                    error_code="NETWORK_ERROR",
+                    details={"original_error": str(e)}
+                )
+                
+                logger.warning(
+                    "API network error, retrying",
+                    error=str(e),
+                    attempt=attempt + 1
+                )
+            
+            except Exception as e:
+                # Unexpected errors
+                last_exception = APIError(
+                    message=f"Unexpected error: {str(e)}",
+                    status_code=0,  # Indicate client-side error
+                    error_code="UNEXPECTED_ERROR",
+                    details={"original_error": str(e)}
+                )
+                
+                logger.error(
+                    "Unexpected API error",
+                    error=str(e),
+                    attempt=attempt + 1
+                )
+            
+            # Wait before retry (with exponential backoff)
+            if attempt < self.max_retries:
+                delay = self.retry_delay * (2 ** attempt)
+                logger.debug("Waiting before retry", delay=delay)
+                await asyncio.sleep(delay)
+        
+        # All retries exhausted
+        self.circuit_breaker.record_failure()
+        
+        if last_exception:
+            logger.error("API request failed after all retries")
+            raise last_exception
+        else:
+            raise APIError(
+                "API request failed after all retries",
+                status_code=0,  # Indicate client-side retry exhaustion
                 error_code="MAX_RETRIES_EXCEEDED"
             )
     
     # File Upload Methods
     
+    def upload_resume_sync(
+        self,
+        file_content: bytes,
+        filename: str,
+        content_type: str,
+        job_description: Optional[str] = None,
+        auto_apply: bool = False,
+        optimization_focus: Optional[List[str]] = None
+    ) -> WorkflowResponse:
+        """Upload resume and start workflow (synchronous).
+        
+        Args:
+            file_content: File content bytes
+            filename: Original filename
+            content_type: MIME content type
+            job_description: Optional job description
+            auto_apply: Auto-apply AI suggestions
+            optimization_focus: Optimization focus areas
+            
+        Returns:
+            Workflow response with workflow ID
+        """
+        files = {
+            "file": (filename, file_content, content_type)
+        }
+        
+        data = {}
+        if job_description:
+            data["job_description"] = job_description
+        if auto_apply:
+            data["auto_apply_patches"] = auto_apply
+        if optimization_focus:
+            data["optimization_focus"] = json.dumps(optimization_focus)
+        
+        response_data = self._make_request_sync(
+            "POST",
+            "/workflow/upload",
+            data=data,
+            files=files
+        )
+        
+        return WorkflowResponse(**response_data)
+
     async def upload_resume(
         self,
         file_content: bytes,
@@ -324,6 +546,33 @@ class APIClient:
     
     # Workflow Methods
     
+    def get_workflow_status_sync(self, workflow_id: str) -> WorkflowTrace:
+        """Get workflow status and trace (synchronous).
+        
+        Args:
+            workflow_id: Workflow identifier
+            
+        Returns:
+            Workflow trace with current status
+        """
+        cache_key = f"workflow_status:{workflow_id}"
+        
+        response_data = self._make_request_sync(
+            "GET",
+            f"/workflow/{workflow_id}",
+            cache_key=cache_key,
+            cache_ttl=10.0  # Cache for 10 seconds
+        )
+        
+        # Convert agents from dict list to AgentExecution objects
+        if "agents" in response_data and response_data["agents"]:
+            from models.api import AgentExecution
+            response_data["agents"] = [
+                AgentExecution(**agent) for agent in response_data["agents"]
+            ]
+        
+        return WorkflowTrace(**response_data)
+    
     async def get_workflow_status(self, workflow_id: str) -> WorkflowTrace:
         """Get workflow status and trace.
         
@@ -341,6 +590,13 @@ class APIClient:
             cache_key=cache_key,
             cache_ttl=10.0  # Cache for 10 seconds
         )
+        
+        # Convert agents from dict list to AgentExecution objects
+        if "agents" in response_data and response_data["agents"]:
+            from models.api import AgentExecution
+            response_data["agents"] = [
+                AgentExecution(**agent) for agent in response_data["agents"]
+            ]
         
         return WorkflowTrace(**response_data)
     
@@ -519,6 +775,7 @@ class APIClient:
         except Exception as e:
             raise APIError(
                 f"Export failed: {str(e)}",
+                status_code=0,  # Indicate client-side export error
                 error_code="EXPORT_ERROR",
                 details={"original_error": str(e)}
             )
@@ -532,7 +789,17 @@ class APIClient:
             Health status
         """
         try:
-            return await self._make_request("GET", "/health")
+            # Health endpoint is outside the API prefix
+            health_url = f"{self.settings.api.base_url}/health"
+            response = self.client.get(health_url, timeout=self.timeout)
+            
+            if response.is_success:
+                try:
+                    return response.json()
+                except json.JSONDecodeError:
+                    return {"status": "healthy", "message": response.text}
+            else:
+                return {"status": "unhealthy", "error": f"HTTP {response.status_code}"}
         except Exception as e:
             logger.error("Health check failed", error=str(e))
             return {"status": "unhealthy", "error": str(e)}
@@ -557,8 +824,10 @@ class APIClient:
         logger.info("Circuit breaker reset")
     
     def close(self) -> None:
-        """Close HTTP client."""
+        """Close HTTP clients."""
         self.client.close()
+        if hasattr(self, 'async_client'):
+            asyncio.create_task(self.async_client.aclose())
         logger.info("API client closed")
 
 

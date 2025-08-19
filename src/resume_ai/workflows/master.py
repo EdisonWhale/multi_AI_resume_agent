@@ -805,7 +805,9 @@ class MasterWorkflow:
         
         user_feedback = state.get("user_feedback")
         if not user_feedback:
-            return "error"
+            # In demo mode, skip user input and go directly to finalize
+            logger.info("No user feedback provided, finalizing workflow in demo mode")
+            return "finalize"
         
         # Check if user approved any changes
         approved_changes = user_feedback.get("approved_changes", [])

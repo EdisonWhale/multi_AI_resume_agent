@@ -251,40 +251,54 @@ def start_upload_workflow(
     """
     
     try:
-        # Generate workflow ID
-        workflow_id = str(uuid.uuid4())
-        
         # Show progress
         progress_placeholder = st.empty()
         with progress_placeholder.container():
             st.info("🚀 正在上传文件并启动AI分析...")
             progress_bar = st.progress(0)
         
-        # Simulate upload progress (in real app, this would be actual upload)
-        import time
-        for i in range(101):
-            time.sleep(0.01)  # Simulate upload time
-            progress_bar.progress(i / 100)
+        # Read file content
+        file_content = uploaded_file.read()
+        progress_bar.progress(0.2)
         
-        # Store workflow information
+        # Get API client
+        api_client = get_api_client()
+        
+        # Upload file and start workflow via backend API
+        logger.info(f"Starting upload workflow for {uploaded_file.name}")
+        
+        # Call backend API using synchronous method for Streamlit
+        workflow_response = api_client.upload_resume_sync(
+            file_content=file_content,
+            filename=uploaded_file.name,
+            content_type=uploaded_file.type or "application/octet-stream",
+            job_description=job_description if job_description else None,
+            auto_apply=auto_apply,
+            optimization_focus=optimization_focus
+        )
+        
+        progress_bar.progress(1.0)
+        
+        # Store workflow information from backend response
         workflow_data = {
-            "workflow_id": workflow_id,
+            "workflow_id": workflow_response.workflow_id,
             "filename": uploaded_file.name,
             "file_size": uploaded_file.size,
-            "status": "pending",
+            "status": workflow_response.status,
             "progress_percentage": 0.0,
-            "created_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "created_at": workflow_response.created_at,
             "job_description": job_description,
             "auto_apply": auto_apply,
             "strictness": strictness,
-            "optimization_focus": optimization_focus
+            "optimization_focus": optimization_focus,
+            "estimated_completion_minutes": workflow_response.estimated_completion_minutes
         }
         
         # Update state
         workflows = state_manager.get_value('workflow', 'workflows', {})
-        workflows[workflow_id] = workflow_data
+        workflows[workflow_response.workflow_id] = workflow_data
         state_manager.set_value('workflow', 'workflows', workflows)
-        state_manager.set_value('workflow', 'current_workflow_id', workflow_id)
+        state_manager.set_value('workflow', 'current_workflow_id', workflow_response.workflow_id)
         
         # Add to recent uploads
         recent_uploads = state_manager.get_value('workflow', 'recent_uploads', [])
@@ -295,15 +309,17 @@ def start_upload_workflow(
         # Clear progress and show success
         progress_placeholder.empty()
         
-        st.success("✅ 文件上传成功！AI分析已启动。")
+        st.success(f"✅ 文件上传成功！AI分析已启动，工作流ID: {workflow_response.workflow_id[:8]}...")
         
         # Auto-navigate to workflow tracking
+        import time
         time.sleep(1)
         state_manager.set_value('app', 'current_page', 'workflow')
         st.rerun()
         
     except Exception as e:
-        logger.error("Upload workflow failed", error=str(e))
+        logger.error("Upload workflow failed", error=str(e), exc_info=True)
+        progress_placeholder.empty()
         render_error_message(
             "上传失败",
             f"文件上传过程中出现错误：{str(e)}",

@@ -41,6 +41,8 @@ def render() -> None:
     
     # Auto-refresh if enabled and workflow is active
     if should_auto_refresh(workflow_data):
+        # Update status from backend before refreshing
+        update_workflow_status(current_workflow_id)
         time.sleep(5)
         st.rerun()
 
@@ -478,8 +480,39 @@ def update_workflow_status(workflow_id: str) -> None:
         workflow_id: Workflow identifier
     """
     
-    # This would make real API call in production
-    logger.debug("Updating workflow status", workflow_id=workflow_id)
+    try:
+        from services.api_client import get_api_client
+        
+        logger.debug("Updating workflow status from backend", workflow_id=workflow_id)
+        
+        # Get API client and fetch real status using synchronous method
+        api_client = get_api_client()
+        workflow_trace = api_client.get_workflow_status_sync(workflow_id)
+        
+        # Update local state with real data from backend
+        workflows = state_manager.get_value('workflow', 'workflows', {})
+        if workflow_id in workflows:
+            # Update existing workflow data with backend response
+            workflows[workflow_id].update({
+                "status": workflow_trace.status,
+                "progress_percentage": workflow_trace.progress_percentage,
+                "current_agent": workflow_trace.current_agent,
+                "started_at": workflow_trace.started_at,
+                "completed_at": workflow_trace.completed_at,
+                "total_duration_ms": workflow_trace.total_duration_ms,
+                "agents": [agent.__dict__ for agent in workflow_trace.agents] if workflow_trace.agents else [],
+                "metadata": workflow_trace.metadata
+            })
+            state_manager.set_value('workflow', 'workflows', workflows)
+            
+            logger.info("Workflow status updated", 
+                       workflow_id=workflow_id,
+                       status=workflow_trace.status,
+                       progress=workflow_trace.progress_percentage)
+        
+    except Exception as e:
+        logger.error("Failed to update workflow status", workflow_id=workflow_id, error=str(e))
+        st.error(f"无法更新工作流状态: {str(e)}")
 
 
 def pause_workflow(workflow_id: str) -> None:

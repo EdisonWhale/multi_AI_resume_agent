@@ -43,6 +43,11 @@ class AgentExecutionError(AgentError):
     pass
 
 
+class MatchingError(AgentError):
+    """Raised when ATS matching fails."""
+    pass
+
+
 class WorkflowError(ResumeAIException):
     """Raised when workflow execution fails."""
     pass

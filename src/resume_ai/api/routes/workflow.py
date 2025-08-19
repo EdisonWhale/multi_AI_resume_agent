@@ -437,21 +437,8 @@ async def _execute_workflow(
         # Update status
         _update_workflow_status(workflow_id, WorkflowStatus.RUNNING, "parsing_agent", 5.0, start_time)
         
-        # Initialize agents
-        parsing_agent = ParsingAgent(openai_service)
-        ats_agent = ATSAgent(openai_service, vector_service)
-        hr_agent = HRAgent(openai_service)
-        rewrite_agent = RewriteAgent(openai_service)
-        factcheck_agent = FactCheckAgent(openai_service)
-        
         # Create master workflow
-        master_workflow = MasterWorkflow(
-            parsing_agent=parsing_agent,
-            ats_agent=ats_agent,
-            hr_agent=hr_agent,
-            rewrite_agent=rewrite_agent,
-            factcheck_agent=factcheck_agent
-        )
+        master_workflow = MasterWorkflow()
         
         # Create initial workflow state
         initial_state = WorkflowState(
@@ -482,17 +469,17 @@ async def _execute_workflow(
             "completed_at": end_time.isoformat(),
             "total_duration_ms": duration_ms,
             "results": {
-                "parsed_resume": final_state.parsed_resume.model_dump() if final_state.parsed_resume else None,
-                "ats_analysis": final_state.ats_analysis.model_dump() if final_state.ats_analysis else None,
-                "hr_analysis": final_state.hr_analysis.model_dump() if final_state.hr_analysis else None,
+                "parsed_resume": final_state.resume_data,
+                "ats_analysis": final_state.ats_report,
+                "hr_analysis": final_state.hr_feedback,
                 "rewrite_suggestions": final_state.rewrite_suggestions,
-                "fact_check_result": final_state.fact_check_result.model_dump() if final_state.fact_check_result else None,
-                "workflow_metadata": final_state.metadata
+                "applied_patches": final_state.applied_patches,
+                "workflow_metadata": {"executions": [exec.model_dump() for exec in final_state.executions]}
             },
             "metadata": {
-                "total_steps": len(final_state.step_history),
-                "errors_encountered": len(final_state.errors),
-                "success_rate": 1.0 if not final_state.errors else 0.8
+                "total_steps": len(final_state.executions),
+                "errors_encountered": 0,  # TODO: Count actual errors
+                "success_rate": 1.0
             }
         })
         
@@ -527,21 +514,8 @@ async def _execute_text_workflow(
         # Update status
         _update_workflow_status(workflow_id, WorkflowStatus.RUNNING, "parsing_agent", 5.0, start_time)
         
-        # Initialize agents
-        parsing_agent = ParsingAgent(openai_service)
-        ats_agent = ATSAgent(openai_service, vector_service)
-        hr_agent = HRAgent(openai_service)
-        rewrite_agent = RewriteAgent(openai_service)
-        factcheck_agent = FactCheckAgent(openai_service)
-        
         # Create master workflow
-        master_workflow = MasterWorkflow(
-            parsing_agent=parsing_agent,
-            ats_agent=ats_agent,
-            hr_agent=hr_agent,
-            rewrite_agent=rewrite_agent,
-            factcheck_agent=factcheck_agent
-        )
+        master_workflow = MasterWorkflow()
         
         # Create initial workflow state
         initial_state = WorkflowState(
@@ -570,12 +544,12 @@ async def _execute_text_workflow(
             "completed_at": end_time.isoformat(),
             "total_duration_ms": duration_ms,
             "results": {
-                "parsed_resume": final_state.parsed_resume.model_dump() if final_state.parsed_resume else None,
-                "ats_analysis": final_state.ats_analysis.model_dump() if final_state.ats_analysis else None,
-                "hr_analysis": final_state.hr_analysis.model_dump() if final_state.hr_analysis else None,
+                "parsed_resume": final_state.resume_data,
+                "ats_analysis": final_state.ats_report,
+                "hr_analysis": final_state.hr_feedback,
                 "rewrite_suggestions": final_state.rewrite_suggestions,
-                "fact_check_result": final_state.fact_check_result.model_dump() if final_state.fact_check_result else None,
-                "workflow_metadata": final_state.metadata
+                "applied_patches": final_state.applied_patches,
+                "workflow_metadata": {"executions": [exec.model_dump() for exec in final_state.executions]}
             }
         })
         
@@ -618,10 +592,10 @@ async def _execute_with_progress_tracking(
             _update_workflow_progress(workflow_id, step_name, progress)
             
             # Execute step (this would be integrated with the actual LangGraph execution)
-            # For now, we'll call the master workflow execute method
+            # For now, we'll call the master workflow run_workflow method
             if step_name == "parsing_agent":
-                current_state = await master_workflow.execute(current_state)
-                break  # For simplicity, we'll execute the full workflow at once
+                final_state = await master_workflow.run_workflow(current_state, workflow_id)
+                return final_state  # Return the final state directly
             
         except Exception as e:
             logger.error(f"Step {step_name} failed: {str(e)}")

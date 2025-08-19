@@ -65,13 +65,17 @@ class APIError(FrontendError):
             response_data: API response data
             **kwargs: Additional arguments for parent class
         """
-        super().__init__(message, **kwargs)
+        # Set status_code BEFORE calling super().__init__
+        # because parent class might call _generate_user_message()
         self.status_code = status_code
         self.response_data = response_data or {}
+        super().__init__(message, **kwargs)
     
     def _generate_user_message(self) -> str:
         """Generate user-friendly message for API errors."""
-        if self.status_code == 400:
+        if not self.status_code or self.status_code == 0:
+            return "网络连接错误，请检查网络连接。"
+        elif self.status_code == 400:
             return "请求参数有误，请检查输入内容。"
         elif self.status_code == 401:
             return "认证失败，请重新登录。"
@@ -81,10 +85,12 @@ class APIError(FrontendError):
             return "请求的资源不存在。"
         elif self.status_code == 429:
             return "请求过于频繁，请稍后重试。"
-        elif self.status_code and self.status_code >= 500:
+        elif self.status_code == 503:
+            return "服务暂时不可用，请稍后重试。"
+        elif self.status_code >= 500:
             return "服务器内部错误，请稍后重试。"
         else:
-            return "网络连接错误，请检查网络连接。"
+            return "请求失败，请稍后重试。"
 
 
 class ValidationError(FrontendError):

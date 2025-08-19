@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import (
     async_sessionmaker,
     create_async_engine
 )
-from sqlalchemy.pool import NullPool, QueuePool
+from sqlalchemy.pool import NullPool
 
 from ..core.config import settings
 from ..core.logging import get_logger
@@ -33,8 +33,7 @@ def create_engine() -> AsyncEngine:
     """Create async database engine with optimized settings."""
     database_url = get_database_url()
     
-    # Configure connection pool
-    pool_class = QueuePool
+    # Configure connection pool - AsyncEngine uses AsyncAdaptedQueuePool by default
     pool_kwargs = {
         "pool_size": settings.database.pool_size,
         "max_overflow": settings.database.max_overflow,
@@ -44,14 +43,12 @@ def create_engine() -> AsyncEngine:
     
     # Use NullPool for testing
     if "test" in database_url or database_url.startswith("sqlite"):
-        pool_class = NullPool
-        pool_kwargs = {}
+        pool_kwargs = {"poolclass": NullPool}
     
     engine = create_async_engine(
         database_url,
         echo=settings.database.echo,
         echo_pool=settings.debug,
-        poolclass=pool_class,
         **pool_kwargs,
         # Performance optimizations
         future=True,
@@ -81,12 +78,14 @@ def create_engine() -> AsyncEngine:
     def set_postgresql_settings(dbapi_connection, connection_record):
         """Set PostgreSQL connection settings."""
         if "postgresql" in database_url:
-            with dbapi_connection.cursor() as cursor:
-                # Set timezone
-                cursor.execute("SET timezone = 'UTC'")
-                # Optimize for OLTP workload
-                cursor.execute("SET random_page_cost = 1.1")
-                cursor.execute("SET effective_cache_size = '256MB'")
+            # For asyncpg, we need to use the connection directly
+            cursor = dbapi_connection.cursor()
+            # Set timezone
+            cursor.execute("SET timezone = 'UTC'")
+            # Optimize for OLTP workload
+            cursor.execute("SET random_page_cost = 1.1")
+            cursor.execute("SET effective_cache_size = '256MB'")
+            cursor.close()
     
     return engine
 
