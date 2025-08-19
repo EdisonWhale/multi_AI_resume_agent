@@ -320,3 +320,31 @@ async def vacuum_database() -> None:
             
     except Exception as e:
         logger.error("Database vacuum failed", error=str(e))
+
+
+class DatabaseService:
+    """Database service for managing database operations."""
+    
+    def __init__(self):
+        """Initialize database service."""
+        self._initialized = False
+    
+    async def initialize(self):
+        """Initialize the database service."""
+        if not self._initialized:
+            await initialize_database()
+            self._initialized = True
+    
+    async def get_session(self) -> AsyncGenerator[AsyncSession, None]:
+        """Get a database session."""
+        async with get_async_session() as session:
+            yield session
+    
+    async def health_check(self) -> dict:
+        """Check database health."""
+        return await check_database_health()
+    
+    async def cleanup(self):
+        """Cleanup database resources."""
+        await cleanup_database()
+        self._initialized = False

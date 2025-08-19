@@ -28,7 +28,17 @@ class FileProcessingError(ResumeAIException):
     pass
 
 
-class AgentExecutionError(ResumeAIException):
+class ExtractionError(FileProcessingError):
+    """Raised when data extraction fails."""
+    pass
+
+
+class AgentError(ResumeAIException):
+    """Base exception for agent-related errors."""
+    pass
+
+
+class AgentExecutionError(AgentError):
     """Raised when agent execution fails."""
     pass
 

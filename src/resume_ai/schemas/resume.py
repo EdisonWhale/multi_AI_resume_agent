@@ -264,14 +264,14 @@ class JSONResume(BaseModel):
     meta: Optional[Meta] = Field(None, description="Resume metadata")
     
     # Extended fields for Resume AI
-    _resume_ai_metadata: Dict[str, Any] = Field(
+    resume_ai_metadata: Dict[str, Any] = Field(
         default_factory=dict,
         description="Internal Resume AI metadata",
         alias="resumeAIMetadata"
     )
     
     class Config:
-        allow_population_by_field_name = True
+        populate_by_name = True
         json_encoders = {
             datetime: lambda v: v.isoformat(),
             HttpUrl: str

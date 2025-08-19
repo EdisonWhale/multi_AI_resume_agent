@@ -35,15 +35,11 @@ FROM base as development
 # Install development dependencies
 RUN pip install --upgrade pip
 
-# Copy dependency files
-COPY pyproject.toml ./
-COPY requirements-dev.txt* ./
+# Copy source code first (needed for pyproject.toml to find README.md)
+COPY . .
 
 # Install Python dependencies
 RUN pip install -e ".[dev]"
-
-# Copy source code
-COPY . .
 
 # Change ownership to appuser
 RUN chown -R appuser:appuser /app

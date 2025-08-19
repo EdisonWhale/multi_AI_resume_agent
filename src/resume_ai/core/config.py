@@ -11,7 +11,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class DatabaseSettings(BaseSettings):
     """Database configuration."""
     
-    url: str = Field(..., description="Database connection URL")
+    url: str = Field(
+        "sqlite+aiosqlite:///./data/resume_ai.db", 
+        description="Database connection URL"
+    )
     echo: bool = Field(False, description="Echo SQL queries")
     pool_size: int = Field(10, description="Connection pool size")
     max_overflow: int = Field(20, description="Max overflow connections")
@@ -36,11 +39,14 @@ class QdrantSettings(BaseSettings):
 class OpenAISettings(BaseSettings):
     """OpenAI API configuration."""
     
-    api_key: str = Field(..., description="OpenAI API key")
-    model: str = Field("gpt-4-turbo-preview", description="Default GPT model")
+    api_key: str = Field(
+        "demo-mode", 
+        description="OpenAI API key"
+    )
+    model: str = Field("gpt-4o", description="Default GPT model")
     embedding_model: str = Field("text-embedding-3-large", description="Embedding model")
     max_tokens: int = Field(4096, description="Max tokens per request")
-    temperature: float = Field(0.7, description="Sampling temperature")
+    temperature: float = Field(0.1, description="Sampling temperature")
     
     model_config = SettingsConfigDict(env_prefix="OPENAI_")
     
@@ -133,7 +139,7 @@ class Settings(BaseSettings):
     )
     debug: bool = Field(False, description="Debug mode")
     log_level: str = Field("INFO", description="Logging level")
-    secret_key: str = Field(..., description="Application secret key")
+    secret_key: str = Field("dev-secret-key-change-in-production", description="Application secret key")
     
     # API
     api_host: str = Field("0.0.0.0", description="API host")

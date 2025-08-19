@@ -82,3 +82,32 @@ async def cleanup_vector_store() -> None:
         finally:
             _qdrant_client = None
             logger.info("Qdrant client closed")
+
+
+class VectorStoreService:
+    """Vector store service for managing embeddings and similarity search."""
+    
+    def __init__(self, qdrant_url: str, collection_name: str = "resume_vectors"):
+        """Initialize vector store service."""
+        self.qdrant_url = qdrant_url
+        self.collection_name = collection_name
+        self._initialized = False
+    
+    async def initialize(self):
+        """Initialize the vector store service."""
+        if not self._initialized:
+            await initialize_vector_store()
+            self._initialized = True
+    
+    async def search(self, query_text: str, limit: int = 5) -> List[Dict[str, Any]]:
+        """Search for similar vectors."""
+        return await simple_search(query_text, limit)
+    
+    async def get_client(self) -> AsyncQdrantClient:
+        """Get Qdrant client."""
+        return await get_qdrant_client()
+    
+    async def cleanup(self):
+        """Cleanup vector store resources."""
+        await cleanup_vector_store()
+        self._initialized = False
