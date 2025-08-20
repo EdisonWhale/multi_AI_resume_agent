@@ -40,8 +40,8 @@ class OpenAISettings(BaseSettings):
     """OpenAI API configuration."""
     
     api_key: str = Field(
-        "demo-mode", 
-        description="OpenAI API key"
+        default_factory=lambda: os.getenv("OPENAI_API_KEY", ""), 
+        description="OpenAI API key - must be set via OPENAI_API_KEY environment variable"
     )
     model: str = Field("gpt-4o", description="Default GPT model")
     embedding_model: str = Field("text-embedding-3-large", description="Embedding model")
@@ -146,9 +146,16 @@ class Settings(BaseSettings):
     api_port: int = Field(8000, description="API port")
     api_prefix: str = Field("/api/v1", description="API prefix")
     cors_origins: List[str] = Field(
-        ["http://localhost:3000"],
+        default=["http://localhost:3000"],
         description="CORS allowed origins"
     )
+    
+    @validator("cors_origins", pre=True)
+    def parse_cors_origins(cls, v):
+        """Parse CORS origins from comma-separated string or list."""
+        if isinstance(v, str):
+            return [origin.strip() for origin in v.split(",") if origin.strip()]
+        return v
     
     # Nested settings
     database: DatabaseSettings = Field(default_factory=DatabaseSettings)

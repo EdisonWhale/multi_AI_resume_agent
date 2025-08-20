@@ -154,7 +154,13 @@ class OpenAIService:
         start_time = time.time()
         
         try:
-            response = self.client.chat.completions.create(**params)
+            # Use parse() method for structured output with Pydantic models
+            if "response_format" in params and hasattr(params["response_format"], "__bases__"):
+                # This is a Pydantic model class, use parse()
+                response = self.client.chat.completions.parse(**params)
+            else:
+                # Regular completion
+                response = self.client.chat.completions.create(**params)
             
             # Log the call
             duration_ms = int((time.time() - start_time) * 1000)
@@ -215,7 +221,13 @@ class OpenAIService:
         start_time = time.time()
         
         try:
-            response = await self.async_client.chat.completions.create(**params)
+            # Use parse() method for structured output with Pydantic models
+            if "response_format" in params and hasattr(params["response_format"], "__bases__"):
+                # This is a Pydantic model class, use parse()
+                response = await self.async_client.chat.completions.parse(**params)
+            else:
+                # Regular completion
+                response = await self.async_client.chat.completions.create(**params)
             
             # Log the call
             duration_ms = int((time.time() - start_time) * 1000)
@@ -281,6 +293,12 @@ class OpenAIService:
         kwargs["response_format"] = response_model
         
         response = self._make_completion_request(messages, **kwargs)
+        
+        # When using parse(), the response.choices[0].message.parsed contains the parsed object
+        if hasattr(response.choices[0].message, 'parsed') and response.choices[0].message.parsed:
+            return response.choices[0].message.parsed
+        
+        # Fallback to manual parsing if parsed is not available
         content = response.choices[0].message.content
         
         if not content:
@@ -310,6 +328,12 @@ class OpenAIService:
         kwargs["response_format"] = response_model
         
         response = await self._make_async_completion_request(messages, **kwargs)
+        
+        # When using parse(), the response.choices[0].message.parsed contains the parsed object
+        if hasattr(response.choices[0].message, 'parsed') and response.choices[0].message.parsed:
+            return response.choices[0].message.parsed
+        
+        # Fallback to manual parsing if parsed is not available
         content = response.choices[0].message.content
         
         if not content:

@@ -283,6 +283,7 @@ def render_help_section() -> None:
     # Debug information (development mode only)
     if settings.debug:
         with st.expander("🛠️ 调试信息"):
+            current_workflow_id = state_manager.get_value('workflow', 'current_workflow_id')
             st.json({
                 "session_state_keys": list(st.session_state.keys()),
                 "current_workflow_id": current_workflow_id,

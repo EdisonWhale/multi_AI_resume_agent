@@ -26,6 +26,7 @@ from ..schemas.agents import (
     RewriteSuggestion,
     FactCheckResult
 )
+from ..schemas.resume import JSONResume
 from ..services.llm import get_openai_service
 
 logger = get_logger(__name__)
@@ -38,6 +39,7 @@ class WorkflowGraphState(TypedDict):
     
     # Processing results from each agent
     parsing_result: Optional[ParsingResult]
+    resume_data: Optional[JSONResume]  # Structured resume data from parsing
     ats_report: Optional[ATSReport]
     hr_review: Optional[HRReview]
     rewrite_suggestions: List[RewriteSuggestion]
@@ -62,10 +64,33 @@ class MasterWorkflow:
         self.graph = None
         self.checkpointer = MemorySaver()
         
+        # Initialize agents
+        self._initialize_agents()
+        
         # Initialize the workflow graph
         self._build_graph()
         
         logger.info("Master workflow initialized")
+    
+    def _initialize_agents(self):
+        """Initialize all agent instances."""
+        try:
+            from ..agents.parsing.agent import ParsingAgent
+            from ..agents.ats.agent import ATSAgent
+            from ..agents.hr.agent import HRAgent
+            from ..agents.rewrite.agent import RewriteAgent
+            from ..agents.factcheck.agent import FactCheckAgent
+            
+            self.parsing_agent = ParsingAgent()
+            self.ats_agent = ATSAgent()
+            self.hr_agent = HRAgent()
+            self.rewrite_agent = RewriteAgent()
+            self.factcheck_agent = FactCheckAgent(self.llm_service)
+            
+            logger.info("All agents initialized successfully")
+        except Exception as e:
+            logger.error(f"Failed to initialize agents: {str(e)}")
+            raise
     
     def _build_graph(self) -> None:
         """Build the LangGraph workflow graph."""
@@ -182,6 +207,7 @@ class MasterWorkflow:
             initial_state = WorkflowGraphState(
                 workflow_state=workflow_state,
                 parsing_result=None,
+                resume_data=None,
                 ats_report=None,
                 hr_review=None,
                 rewrite_suggestions=[],
@@ -271,49 +297,41 @@ class MasterWorkflow:
         return state
     
     async def _parse_resume_node(self, state: WorkflowGraphState) -> WorkflowGraphState:
-        """Parse the uploaded resume."""
+        """Parse the uploaded resume using the real parsing agent."""
         workflow_state = state["workflow_state"]
         
         try:
             workflow_state.start_agent_execution(AgentType.PARSING, {
-                "file_id": workflow_state.resume_file_id
+                "file_content": workflow_state.file_content,
+                "filename": workflow_state.filename,
+                "content_type": workflow_state.content_type
             })
             
             workflow_state.update_progress(20.0, "Parsing resume document")
             
-            # TODO: Implement actual parsing agent call
-            # For now, create a mock result
-            from ..schemas.agents import ParsingResult, FileType, ExtractionMethod, DocumentStructure
+            # Call the real parsing agent
+            parsing_input = {
+                "file_id": workflow_state.workflow_id,  # Use workflow_id as file_id
+                "file_content": workflow_state.file_content or b"",
+                "filename": workflow_state.filename or "resume.pdf",
+                "content_type": workflow_state.content_type or "application/pdf",
+                "raw_text": workflow_state.raw_text,
+                "extraction_method": "auto"
+            }
             
-            parsing_result = ParsingResult(
-                success=True,
-                file_type=FileType.PDF,
-                extraction_method=ExtractionMethod.TEXT,
-                raw_text="Mock extracted text from resume",
-                structured_data={"sections": ["contact", "experience", "education"]},
-                document_structure=DocumentStructure(
-                    page_count=1,
-                    sections=["contact", "experience", "education"],
-                    coordinates={},
-                    fonts=["Arial"],
-                    language="en"
-                ),
-                word_count=250,
-                confidence_score=0.95,
-                processing_time_ms=1500,
-                warnings=[],
-                errors=[],
-                section_mapping={}
-            )
+            parsing_result = await self.parsing_agent.execute(parsing_input)
             
-            state["parsing_result"] = parsing_result
-            workflow_state.resume_data = parsing_result.dict()
+            state["parsing_result"] = parsing_result.parsing_result
+            state["resume_data"] = parsing_result.resume_data  # Store the JSONResume data
+            workflow_state.resume_data = parsing_result.resume_data.dict() if parsing_result.resume_data else {}
             
+            # Update execution stats from agent
+            stats = self.parsing_agent.get_execution_stats()
             workflow_state.complete_agent_execution(
                 AgentType.PARSING,
                 parsing_result.dict(),
-                tokens_used=150,
-                cost_usd=0.001
+                tokens_used=stats.get('total_tokens_used', 0),
+                cost_usd=stats.get('total_cost_usd', 0.0)
             )
             
             workflow_state.add_message(
@@ -341,66 +359,36 @@ class MasterWorkflow:
         
         try:
             workflow_state.start_agent_execution(AgentType.ATS, {
-                "resume_data": state["parsing_result"].dict() if state["parsing_result"] else {},
+                "resume_data": state["resume_data"].dict() if state["resume_data"] else {},
                 "job_description": workflow_state.job_description
             })
             
             workflow_state.update_progress(40.0, "Analyzing ATS compatibility")
             
-            # TODO: Implement actual ATS analysis agent
-            # Mock ATS report for now
-            from ..schemas.agents import ATSReport, ATSScoreBreakdown, ATSGap, ATSEvidence
+            # Call the real ATS analysis agent
+            ats_input = {
+                "resume_data": state["resume_data"] if state["resume_data"] else None,
+                "job_description": workflow_state.job_description or "",
+                "keyword_weight": 0.35,
+                "semantic_weight": 0.30,
+                "quantification_weight": 0.15,
+                "seniority_weight": 0.10,
+                "requirements_weight": 0.10
+            }
             
-            ats_report = ATSReport(
-                overall_score=75.5,
-                grade="B",
-                score_breakdown=ATSScoreBreakdown(
-                    keyword_coverage=70.0,
-                    semantic_match=80.0,
-                    impact_quantification=60.0,
-                    seniority_fit=85.0,
-                    hard_requirements=75.0
-                ),
-                score_weights={
-                    "keyword_coverage": 0.35,
-                    "semantic_match": 0.30,
-                    "impact_quantification": 0.15,
-                    "seniority_fit": 0.10,
-                    "hard_requirements": 0.10
-                },
-                top_gaps=[
-                    ATSGap(
-                        type="keyword",
-                        item="Python",
-                        importance="high",
-                        suggestions=["Add Python to skills section"],
-                        evidence=["Job requires Python development"]
-                    )
-                ],
-                missing_keywords=["Python", "Docker", "AWS"],
-                missing_skills=["Cloud architecture"],
-                keyword_matches=[
-                    ATSEvidence(
-                        resume_spans=["JavaScript development"],
-                        job_spans=["JavaScript required"],
-                        similarity_score=0.95,
-                        keywords=["JavaScript"]
-                    )
-                ],
-                semantic_matches=[],
-                priority_improvements=["Add missing keywords", "Quantify achievements"],
-                estimated_score_increase=15.0,
-                job_requirements_count=25
-            )
+            ats_result = await self.ats_agent.execute(ats_input)
+            ats_report = ats_result.ats_report
             
             state["ats_report"] = ats_report
             workflow_state.ats_report = ats_report.dict()
             
+            # Update execution stats from agent
+            stats = self.ats_agent.get_execution_stats()
             workflow_state.complete_agent_execution(
                 AgentType.ATS,
-                ats_report.dict(),
-                tokens_used=500,
-                cost_usd=0.005
+                ats_result.dict(),
+                tokens_used=stats.get('total_tokens_used', 0),
+                cost_usd=stats.get('total_cost_usd', 0.0)
             )
             
             workflow_state.add_message(
@@ -428,65 +416,34 @@ class MasterWorkflow:
         
         try:
             workflow_state.start_agent_execution(AgentType.HR, {
-                "resume_data": state["parsing_result"].dict() if state["parsing_result"] else {},
+                "resume_data": state["resume_data"].dict() if state["resume_data"] else {},
                 "ats_report": state["ats_report"].dict() if state["ats_report"] else {}
             })
             
             workflow_state.update_progress(60.0, "Conducting HR review")
             
-            # TODO: Implement actual HR review agent
-            # Mock HR review for now
-            from ..schemas.agents import HRReview, HRStrength, HRIssue
+            # Call the real HR review agent
+            hr_input = {
+                "resume_data": state["resume_data"] if state["resume_data"] else None,
+                "ats_report": state["ats_report"] if state["ats_report"] else None,
+                "company_culture": None,  # Optional
+                "seniority_level": "any",
+                "focus_areas": ["technical_skills", "communication", "culture_fit"]
+            }
             
-            hr_review = HRReview(
-                overall_assessment="Strong technical background with some presentation improvements needed",
-                hire_likelihood="medium",
-                strengths=[
-                    HRStrength(
-                        category="technical",
-                        description="Strong programming skills",
-                        supporting_evidence=["Multiple programming languages listed"]
-                    )
-                ],
-                issues=[
-                    HRIssue(
-                        id="formatting_001",
-                        category="formatting",
-                        severity="medium",
-                        title="Inconsistent date formatting",
-                        description="Different date formats used throughout resume",
-                        recommendation="Standardize all dates to MM/YYYY format",
-                        example="01/2023 - Present",
-                        affected_sections=["work", "education"]
-                    )
-                ],
-                priority_fixes=[
-                    "Standardize date formatting",
-                    "Add quantified achievements",
-                    "Improve bullet point structure"
-                ],
-                follow_up_questions=[
-                    "Can you provide specific metrics for your achievements?",
-                    "What was your role in team projects?"
-                ],
-                interview_talking_points=[
-                    "Leadership experience",
-                    "Problem-solving approach"
-                ],
-                technical_fit=7.5,
-                experience_level="mid-level",
-                culture_fit_indicators=["Team collaboration", "Continuous learning"],
-                reviewer_perspective="Focus on technical capabilities and communication skills"
-            )
+            hr_result = await self.hr_agent.execute(hr_input)
+            hr_review = hr_result.hr_review
             
             state["hr_review"] = hr_review
             workflow_state.hr_feedback = hr_review.dict()
             
+            # Update execution stats from agent
+            stats = self.hr_agent.get_execution_stats()
             workflow_state.complete_agent_execution(
                 AgentType.HR,
-                hr_review.dict(),
-                tokens_used=800,
-                cost_usd=0.008
+                hr_result.dict(),
+                tokens_used=stats.get('total_tokens_used', 0),
+                cost_usd=stats.get('total_cost_usd', 0.0)
             )
             
             workflow_state.add_message(
@@ -514,54 +471,39 @@ class MasterWorkflow:
         
         try:
             workflow_state.start_agent_execution(AgentType.REWRITE, {
-                "resume_data": state["parsing_result"].dict() if state["parsing_result"] else {},
+                "resume_data": state["resume_data"].dict() if state["resume_data"] else {},
                 "ats_report": state["ats_report"].dict() if state["ats_report"] else {},
                 "hr_feedback": state["hr_review"].dict() if state["hr_review"] else {}
             })
             
             workflow_state.update_progress(80.0, "Generating improvement suggestions")
             
-            # TODO: Implement actual rewrite agent
-            # Mock rewrite suggestions for now
-            from ..schemas.agents import RewriteSuggestion, RewriteVariant, JSONPatchOperation
+            # Call the real rewrite agent
+            rewrite_input = {
+                "resume_data": state["resume_data"] if state["resume_data"] else None,
+                "ats_report": state["ats_report"] if state["ats_report"] else None,
+                "hr_feedback": state["hr_review"] if state["hr_review"] else None,
+                "target_keywords": [],  # Will be extracted from ATS report
+                "focus_sections": ["work", "experience", "skills"],
+                "style_preferences": {
+                    "tone": "professional",
+                    "impact_focus": True,
+                    "quantification_preference": "high"
+                }
+            }
             
-            rewrite_suggestion = RewriteSuggestion(
-                section_id="work_001",
-                bullet_id="bullet_001",
-                variants=[
-                    RewriteVariant(
-                        original_text="Developed web applications",
-                        rewritten_text="Developed 5+ responsive web applications using React and Node.js, improving user engagement by 30%",
-                        improvements=["Added quantification", "Specified technologies", "Added impact metric"],
-                        added_keywords=["React", "Node.js"],
-                        quantification_added=True,
-                        impact_score=8.5
-                    )
-                ],
-                recommended_variant=0,
-                json_patches=[
-                    JSONPatchOperation(
-                        op="replace",
-                        path="/work/0/highlights/0",
-                        value="Developed 5+ responsive web applications using React and Node.js, improving user engagement by 30%"
-                    )
-                ],
-                rationale="Added specific technologies and quantified impact to improve ATS matching",
-                target_keywords=["React", "Node.js", "web applications"],
-                ats_impact="Expected to increase keyword matching score by 15 points",
-                confidence_score=0.85,
-                requires_user_confirmation=True,
-                agent_reasoning="Based on ATS gaps and HR feedback, this bullet needs quantification and keyword optimization"
-            )
+            rewrite_result = await self.rewrite_agent.execute(rewrite_input)
             
-            state["rewrite_suggestions"] = [rewrite_suggestion]
-            workflow_state.rewrite_suggestions = [rewrite_suggestion.dict()]
+            state["rewrite_suggestions"] = rewrite_result.rewrite_suggestions
+            workflow_state.rewrite_suggestions = [s.dict() for s in rewrite_result.rewrite_suggestions]
             
+            # Update execution stats from agent
+            stats = self.rewrite_agent.get_execution_stats()
             workflow_state.complete_agent_execution(
                 AgentType.REWRITE,
-                {"suggestions": [rewrite_suggestion.dict()]},
-                tokens_used=1200,
-                cost_usd=0.012
+                rewrite_result.dict(),
+                tokens_used=stats.get('total_tokens_used', 0),
+                cost_usd=stats.get('total_cost_usd', 0.0)
             )
             
             workflow_state.add_message(
@@ -589,43 +531,30 @@ class MasterWorkflow:
         
         try:
             workflow_state.start_agent_execution(AgentType.FACTCHECK, {
-                "resume_data": state["parsing_result"].dict() if state["parsing_result"] else {},
+                "resume_data": state["resume_data"].dict() if state["resume_data"] else {},
                 "rewrite_suggestions": [s.dict() for s in state["rewrite_suggestions"]]
             })
             
             workflow_state.update_progress(90.0, "Fact-checking content")
             
-            # TODO: Implement actual fact-check agent
-            # Mock fact-check result for now
-            from ..schemas.agents import FactCheckResult, FactCheckFlag, ConsistencyCheck
+            # Call the real fact-check agent
+            factcheck_input = {
+                "resume_data": state["resume_data"] if state["resume_data"] else None,
+                "proposed_changes": state["rewrite_suggestions"] if state["rewrite_suggestions"] else [],
+                "validation_rules": ["date_consistency", "employment_overlap", "skill_validation", "education_validation"],
+                "strictness_level": "standard"
+            }
             
-            factcheck_result = FactCheckResult(
-                overall_consistency=0.92,
-                is_consistent=True,
-                consistency_checks=[
-                    ConsistencyCheck(
-                        category="date_validation",
-                        passed=True,
-                        details="All employment dates are consistent",
-                        conflicts=[]
-                    )
-                ],
-                fact_check_flags=[],
-                date_conflicts=[],
-                technical_inconsistencies=[],
-                experience_gaps=[],
-                requires_user_verification=[],
-                auto_fixable_issues=[],
-                validation_rules_applied=["date_consistency", "employment_overlap", "skill_validation"]
-            )
+            factcheck_result = await self.factcheck_agent.process(factcheck_input)
             
-            state["factcheck_result"] = factcheck_result
+            state["factcheck_result"] = factcheck_result.fact_check_result
             
+            # Update execution stats - factcheck agent uses different method signature
             workflow_state.complete_agent_execution(
                 AgentType.FACTCHECK,
                 factcheck_result.dict(),
-                tokens_used=400,
-                cost_usd=0.004
+                tokens_used=0,  # FactCheck agent doesn't track tokens the same way
+                cost_usd=0.0
             )
             
             workflow_state.add_message(

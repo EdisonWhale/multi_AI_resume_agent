@@ -583,25 +583,22 @@ async def _execute_with_progress_tracking(
         ("factcheck_agent", 95.0)
     ]
     
-    # Execute workflow step by step
-    current_state = initial_state
-    
-    for step_name, progress in progress_steps:
-        try:
-            # Update progress
-            _update_workflow_progress(workflow_id, step_name, progress)
-            
-            # Execute step (this would be integrated with the actual LangGraph execution)
-            # For now, we'll call the master workflow run_workflow method
-            if step_name == "parsing_agent":
-                final_state = await master_workflow.run_workflow(current_state, workflow_id)
-                return final_state  # Return the final state directly
-            
-        except Exception as e:
-            logger.error(f"Step {step_name} failed: {str(e)}")
-            raise
-    
-    return current_state
+    # Execute the complete workflow using LangGraph
+    try:
+        # Update initial progress
+        _update_workflow_progress(workflow_id, "parsing_agent", 5.0)
+        
+        # Execute the complete workflow through LangGraph
+        final_state = await master_workflow.run_workflow(initial_state, workflow_id)
+        
+        # Update final progress
+        _update_workflow_progress(workflow_id, "completed", 100.0)
+        
+        return final_state
+        
+    except Exception as e:
+        logger.error(f"Workflow execution failed: {str(e)}")
+        raise
 
 
 def _update_workflow_status(

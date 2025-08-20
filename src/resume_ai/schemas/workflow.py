@@ -123,6 +123,15 @@ class WorkflowState(BaseModel):
     resume_file_id: Optional[str] = Field(None, description="Uploaded resume file ID")
     job_description: Optional[str] = Field(None, description="Target job description")
     
+    # File upload data
+    file_content: Optional[bytes] = Field(None, description="Raw file content for parsing")
+    filename: Optional[str] = Field(None, description="Original filename")
+    content_type: Optional[str] = Field(None, description="MIME content type")
+    raw_text: Optional[str] = Field(None, description="Pre-extracted text content")
+    
+    # User preferences  
+    user_preferences: Dict[str, Any] = Field(default_factory=dict, description="User preferences and settings")
+    
     # Messages and communication
     messages: List[AgentMessage] = Field(default_factory=list, description="Conversation history")
     

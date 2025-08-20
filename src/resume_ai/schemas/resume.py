@@ -4,7 +4,7 @@ from datetime import date, datetime
 from typing import Any, Dict, List, Optional, Union
 from enum import Enum
 
-from pydantic import BaseModel, Field, HttpUrl, validator
+from pydantic import BaseModel, Field, validator
 
 
 class SkillLevel(str, Enum):
@@ -20,12 +20,10 @@ class ContactInfo(BaseModel):
     
     email: Optional[str] = Field(None, description="Email address")
     phone: Optional[str] = Field(None, description="Phone number")
-    url: Optional[HttpUrl] = Field(None, description="Personal website")
+    url: Optional[str] = Field(None, description="Personal website")
     
     class Config:
-        json_encoders = {
-            HttpUrl: str
-        }
+        json_encoders = {}
 
 
 class Location(BaseModel):
@@ -43,12 +41,10 @@ class Profile(BaseModel):
     
     network: str = Field(..., description="Network name (e.g., LinkedIn, GitHub)")
     username: str = Field(..., description="Username on the network")
-    url: Optional[HttpUrl] = Field(None, description="Profile URL")
+    url: Optional[str] = Field(None, description="Profile URL")
     
     class Config:
-        json_encoders = {
-            HttpUrl: str
-        }
+        json_encoders = {}
 
 
 class Basics(BaseModel):
@@ -56,17 +52,16 @@ class Basics(BaseModel):
     
     name: str = Field(..., description="Full name")
     label: Optional[str] = Field(None, description="Professional title/label")
-    image: Optional[HttpUrl] = Field(None, description="Profile image URL")
+    image: Optional[str] = Field(None, description="Profile image URL")
     email: Optional[str] = Field(None, description="Email address")
     phone: Optional[str] = Field(None, description="Phone number")
-    url: Optional[HttpUrl] = Field(None, description="Personal website")
+    url: Optional[str] = Field(None, description="Personal website")
     summary: Optional[str] = Field(None, description="Professional summary")
     location: Optional[Location] = Field(None, description="Location information")
     profiles: List[Profile] = Field(default_factory=list, description="Social profiles")
     
     class Config:
         json_encoders = {
-            HttpUrl: str
         }
 
 
@@ -77,7 +72,7 @@ class WorkExperience(BaseModel):
     name: Optional[str] = Field(None, description="Company name")
     company: Optional[str] = Field(None, description="Company name (alias)")
     position: str = Field(..., description="Job title/position")
-    url: Optional[HttpUrl] = Field(None, description="Company website")
+    url: Optional[str] = Field(None, description="Company website")
     start_date: Optional[str] = Field(None, description="Start date (YYYY-MM-DD)")
     end_date: Optional[str] = Field(None, description="End date (YYYY-MM-DD or 'Present')")
     summary: Optional[str] = Field(None, description="Role summary")
@@ -89,7 +84,6 @@ class WorkExperience(BaseModel):
     
     class Config:
         json_encoders = {
-            HttpUrl: str
         }
     
     @validator('company', always=True)
@@ -103,7 +97,7 @@ class Education(BaseModel):
     
     id: str = Field(..., description="Unique identifier")
     institution: str = Field(..., description="Institution name")
-    url: Optional[HttpUrl] = Field(None, description="Institution website")
+    url: Optional[str] = Field(None, description="Institution website")
     area: Optional[str] = Field(None, description="Field of study")
     study_type: Optional[str] = Field(None, description="Degree type")
     start_date: Optional[str] = Field(None, description="Start date")
@@ -113,7 +107,6 @@ class Education(BaseModel):
     
     class Config:
         json_encoders = {
-            HttpUrl: str
         }
 
 
@@ -131,12 +124,11 @@ class Certificate(BaseModel):
     
     name: str = Field(..., description="Certificate name")
     date: Optional[str] = Field(None, description="Date obtained")
-    url: Optional[HttpUrl] = Field(None, description="Certificate URL")
+    url: Optional[str] = Field(None, description="Certificate URL")
     issuer: Optional[str] = Field(None, description="Issuing organization")
     
     class Config:
         json_encoders = {
-            HttpUrl: str
         }
 
 
@@ -146,12 +138,11 @@ class Publication(BaseModel):
     name: str = Field(..., description="Publication title")
     publisher: Optional[str] = Field(None, description="Publisher")
     release_date: Optional[str] = Field(None, description="Publication date")
-    url: Optional[HttpUrl] = Field(None, description="Publication URL")
+    url: Optional[str] = Field(None, description="Publication URL")
     summary: Optional[str] = Field(None, description="Publication summary")
     
     class Config:
         json_encoders = {
-            HttpUrl: str
         }
 
 
@@ -201,14 +192,13 @@ class Project(BaseModel):
     keywords: List[str] = Field(default_factory=list, description="Technologies used")
     start_date: Optional[str] = Field(None, description="Start date")
     end_date: Optional[str] = Field(None, description="End date")
-    url: Optional[HttpUrl] = Field(None, description="Project URL")
+    url: Optional[str] = Field(None, description="Project URL")
     roles: List[str] = Field(default_factory=list, description="Roles in project")
     entity: Optional[str] = Field(None, description="Associated organization")
     type: Optional[str] = Field(None, description="Project type")
     
     class Config:
         json_encoders = {
-            HttpUrl: str
         }
 
 
@@ -217,7 +207,7 @@ class Volunteer(BaseModel):
     
     organization: str = Field(..., description="Organization name")
     position: str = Field(..., description="Volunteer role")
-    url: Optional[HttpUrl] = Field(None, description="Organization URL")
+    url: Optional[str] = Field(None, description="Organization URL")
     start_date: Optional[str] = Field(None, description="Start date")
     end_date: Optional[str] = Field(None, description="End date")
     summary: Optional[str] = Field(None, description="Role summary")
@@ -225,20 +215,19 @@ class Volunteer(BaseModel):
     
     class Config:
         json_encoders = {
-            HttpUrl: str
         }
 
 
 class Meta(BaseModel):
     """Resume metadata."""
     
-    canonical: Optional[HttpUrl] = Field(None, description="Canonical URL")
+    canonical: Optional[str] = Field(None, description="Canonical URL")
     version: Optional[str] = Field(None, description="Resume version")
     last_modified: Optional[datetime] = Field(None, description="Last modification date")
     
     class Config:
         json_encoders = {
-            HttpUrl: str,
+            str: str,
             datetime: lambda v: v.isoformat()
         }
 
@@ -274,7 +263,6 @@ class JSONResume(BaseModel):
         populate_by_name = True
         json_encoders = {
             datetime: lambda v: v.isoformat(),
-            HttpUrl: str
         }
     
     def get_all_text(self) -> str:
