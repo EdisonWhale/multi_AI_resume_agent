@@ -14,9 +14,9 @@ from typing import Any, Dict, List, Optional, Literal, Union
 
 from langgraph.graph import StateGraph, START, END
 from langgraph.checkpoint.postgres import PostgresSaver
-from langgraph.store import Store
+# from langgraph.store import Store  # TODO: Check if available in current LangGraph version
 from langgraph.constants import Send
-from langgraph.errors import InterruptedError, CheckpointNotFoundError
+# from langgraph.errors import InterruptedError, CheckpointNotFoundError  # TODO: Check available errors
 
 from ..core.logging import get_logger
 from ..core.config import settings
@@ -57,13 +57,13 @@ class ConversationMaster:
     def __init__(
         self,
         checkpointer: PostgresSaver,
-        store: Store,
+        # store: Store,  # TODO: Add when Store is available
         enable_interrupts: bool = True
     ):
         """Initialize the conversation master."""
         
         self.checkpointer = checkpointer
-        self.store = store
+        # self.store = store  # TODO: Add when Store is available
         self.enable_interrupts = enable_interrupts
         
         # Initialize specialized agents
@@ -171,7 +171,7 @@ class ConversationMaster:
         # Compile the workflow with production settings
         self.graph = workflow.compile(
             checkpointer=self.checkpointer,
-            store=self.store,
+            # store=self.store,  # TODO: Add when Store is available
             interrupt_after=["user_approval"] if self.enable_interrupts else None,
             debug=settings.debug
         )

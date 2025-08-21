@@ -10,7 +10,7 @@ from sqlalchemy import select, update, delete, func, and_, or_
 from sqlalchemy.orm import selectinload
 
 from langgraph.checkpoint.postgres import PostgresSaver
-from langgraph.store import Store
+# from langgraph.store import Store  # TODO: Add when Store is available
 
 from ..core.logging import get_logger
 from ..core.exceptions import ConversationError, ValidationError
@@ -47,13 +47,13 @@ class ConversationService:
     def __init__(
         self,
         checkpointer: PostgresSaver,
-        store: Store,
+        # store: Store,  # TODO: Add when Store is available  
         db_session: AsyncSession
     ):
         """Initialize conversation service."""
         
         self.checkpointer = checkpointer
-        self.store = store
+        # self.store = store  # TODO: Add when Store is available
         self.db_session = db_session
         
         # Initialize supporting services

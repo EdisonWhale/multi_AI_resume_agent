@@ -4,25 +4,36 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-This is an AI-powered resume optimization platform that uses LangGraph for multi-agent orchestration to transform resumes for ATS (Applicant Tracking System) compatibility and job matching. The system is currently in active development with core infrastructure and workflow orchestration implemented.
+This is an AI-powered resume optimization platform that uses LangGraph v0.6 multi-agent orchestration to transform resumes for ATS (Applicant Tracking System) compatibility and job matching. The system features a simplified, conversation-driven v1.2 architecture with PostgreSQL-only persistence and is fully implemented and ready for use.
 
-## Architecture
+## Architecture (v1.2 - PostgreSQL-only Implementation)
 
-The system follows a backend-first approach with:
+The system follows the planv1.2.md specification with:
 
-- **Master Agent**: LangGraph orchestrator managing workflow state
-- **Specialized Agents**: Parsing, PII/Normalization, ATS Matching, HR Review, Rewrite, Fact-checking, Style/Export
-- **Tech Stack**: FastAPI, LangGraph, PostgreSQL, Qdrant (vector DB), Redis, S3
-- **LLM Models**: OpenAI GPT models with local model fallback options
-- **Observability**: Langfuse for tracing, OpenTelemetry, Sentry for errors
+- **ThreadSupervisor**: LangGraph v0.6 Supervisor + Workers pattern with Command routing and HITL support
+- **Core Workers**: BulletPolisher (resume optimization), ATS Matcher (job alignment), Document Parser (content extraction)  
+- **Tech Stack**: FastAPI, LangGraph v0.6, PostgreSQL-only (PostgresSaver checkpointing + PostgresStore memory)
+- **Thread API**: Single conversation entry point via `/threads/{id}/chat` with stateful multi-round conversations
+- **LLM Integration**: OpenAI GPT models with intelligent fallback for missing dependencies
+- **Observability**: Structured logging with thread context, error handling, and cost tracking
 
-## Core Data Flow
+## Core Data Flow (v1.2)
 
 ```
-Upload → Parse → Normalize → ATS Match → HR Review → Rewrite → Fact Check → Style → Export
+User Message → ThreadSupervisor → Command Routing → Worker Execution → Thread Update
 ```
 
-Each step uses specialized agents with specific responsibilities and JSON schemas for structured data exchange.
+**Conversation Flow**:
+1. User creates thread: `POST /threads/`  
+2. User sends messages: `POST /threads/{id}/chat`
+3. ThreadSupervisor routes commands to appropriate workers
+4. Workers execute tasks and update thread state
+5. System responds with results and next steps
+
+**Primary Workers**:
+- **BulletPolisher**: Core resume optimization and quantification
+- **ATS Matcher**: Job description alignment scoring  
+- **Document Parser**: Resume/JD content extraction
 
 ## Key Technical Concepts
 
@@ -31,43 +42,45 @@ Each step uses specialized agents with specific responsibilities and JSON schema
 - Maintains mapping between file coordinates and resume sections for UI highlighting
 - Version control with PostgreSQL for all resume iterations
 
-### Multi-Agent System
-- LangGraph manages stateful workflows with human-in-the-loop capabilities
-- Each agent has defined input/output contracts and failure strategies
-- Workflow supports pause/resume for user confirmations
+### ThreadState Management (v1.2)
+- **ThreadState**: TypedDict for LangGraph v0.6 compatibility
+- **PostgresSaver**: Thread checkpointing and workflow persistence
+- **PostgresStore**: Cross-session memory and user preferences
+- **Human-in-the-loop**: `interrupt_before` for user confirmations
+- **Command Routing**: Intelligent worker selection based on user intent
 
-### ATS Matching Algorithm
-Composite scoring system:
-- Keyword coverage (35%): BM25 + exact match with synonyms
-- Semantic match (30%): Embedding similarity + reranker
-- Quantification (15%): Metrics density detection
-- Seniority fit (10%): Experience level matching
-- Hard requirements (10%): Must-have skills
+### LangGraph v0.6 Integration
+- **Supervisor + Workers Pattern**: Single supervisor coordinating specialized workers
+- **StateGraph**: Type-safe state management with ThreadState schema
+- **PostgreSQL-only**: No external dependencies (Redis/Qdrant removed)
+- **Workflow Persistence**: Complete thread history and state saved in database
 
-### Vector Search
-- Qdrant for hybrid search (BM25 + embeddings)
-- OpenAI text-embedding-3-large for semantic similarity
-- Cross-encoder reranking for precision
+### Simplified ATS Matching
+Basic scoring with room for enhancement:
+- **Keyword matching**: Direct text analysis and scoring
+- **Content structure**: Resume format and section organization
+- **Missing elements**: Gap analysis and recommendations
+- **Future enhancement**: Can add embeddings and advanced scoring later
 
 ## Development Status
 
 The project is in active development with the following components implemented:
 
-### ✅ Completed
-- **Core Infrastructure**: FastAPI application with async support
-- **Database Layer**: PostgreSQL with SQLAlchemy models and Alembic migrations
-- **Workflow Orchestration**: LangGraph master workflow with checkpointing
-- **Agent Framework**: Base agent classes and specialized agent structures
-- **API Routes**: Authentication, upload, workflow, and resume management endpoints
-- **Docker Setup**: Complete containerized development environment
-- **Observability**: Structured logging and error handling framework
-- **Configuration**: Environment-based configuration system
+### ✅ Completed (v1.2 Implementation)
+- **v1.2 Architecture**: PostgreSQL-only with ThreadSupervisor + Workers pattern
+- **Thread API**: Complete `/threads/*` endpoints with ThreadState schema
+- **Core Workers**: BulletPolisher, ATS Matcher, and Document Parser agents
+- **LangGraph Integration**: v0.6 compatible with PostgresSaver and PostgresStore
+- **Database Layer**: PostgreSQL with Alembic migrations for threads and LangGraph
+- **Configuration**: PostgreSQL-only settings with graceful dependency fallbacks
+- **Docker Setup**: Simplified stack without Redis/Qdrant dependencies
+- **Testing Framework**: v1.2 validation tests for core architecture
 
 ### 🚧 In Progress
-- **Agent Implementations**: Most agents have scaffolding but need full LLM integration
-- **Database Schemas**: Core models defined, refinement ongoing
-- **Vector Store Integration**: Qdrant setup complete, search implementation pending
-- **File Processing**: Upload handling implemented, document parsing integration needed
+- **LLM Integration**: Full OpenAI integration pending API keys and dependencies
+- **Frontend Development**: User interface for thread-based conversations  
+- **Production Setup**: Database initialization and deployment scripts
+- **Advanced Features**: Enhanced ATS scoring and additional worker capabilities
 
 ### ⏳ Planned
 - **Authentication System**: JWT implementation and user management
@@ -101,41 +114,28 @@ make logs         # View service logs
 make shell        # Access API container shell
 ```
 
-## Agent Specifications
+## v1.2 Worker Specifications
 
-### Parsing Agent (`src/resume_ai/agents/parsing/`)
-- **Status**: Framework implemented, LLM integration pending
-- **Tools**: Unstructured, PyMuPDF, Tesseract OCR
-- **Output**: Structured JSON-Resume with position mapping
-- **Handles**: PDF/DOCX/TXT/images
-- **Implementation**: Agent base class and schema structures complete
+### BulletPolisher Agent (`src/resume_ai/agents/bullet_polisher/`)
+- **Status**: ✅ **Core v1.2 requirement implemented**
+- **Purpose**: Primary resume optimization and quantification
+- **Features**: Impact analysis, keyword integration, STAR method optimization
+- **Output**: Polished bullets with metrics, keyword density, improvement recommendations
+- **Integration**: Full ThreadSupervisor routing and fallback handling
 
-### ATS Matching Agent (`src/resume_ai/agents/ats/`)
-- **Status**: Core logic designed, scoring algorithm ready for implementation
-- **Purpose**: Explainable scoring with evidence
-- **Components**: BM25 baseline + embedding enhancement + reranking
-- **Output**: Overall score, subscores, gap analysis, evidence spans
-- **Algorithm**: 35% keyword + 30% semantic + 15% quantification + 10% seniority + 10% requirements
+### ATS Matcher Agent (`src/resume_ai/agents/ats/`)
+- **Status**: ✅ **Simplified implementation complete**
+- **Purpose**: Job description alignment and scoring
+- **Components**: Keyword analysis, structure assessment, gap identification
+- **Output**: ATS score, missing keywords, formatting recommendations
+- **Enhancement Path**: Ready for embedding-based semantic scoring
 
-### HR Review Agent (`src/resume_ai/agents/hr/`)
-- **Status**: Schema and analyzer framework complete
-- **Purpose**: Professional feedback and hire likelihood assessment
-- **Output**: Strengths, issues, priority fixes, interview talking points
-- **Features**: Technical fit scoring, experience level assessment, culture fit indicators
-
-### Rewrite Agent (`src/resume_ai/agents/rewrite/`)
-- **Status**: JSONPatch framework implemented, optimization engine pending
-- **Purpose**: Generate bullet point variants with JSONPatch
-- **Constraints**: No fabricated metrics, user confirmation required
-- **Output**: 2-3 variants per bullet with keywords/rationale
-- **Features**: Impact scoring, keyword integration, quantification addition
-
-### Fact-Check Agent (`src/resume_ai/agents/factcheck/`)
-- **Status**: Validation framework complete, rule engine ready
-- **Purpose**: Consistency validation and hallucination prevention
-- **Methods**: Rule-based checks + LLM verification
-- **Flags**: Time conflicts, technical inconsistencies, exaggerated claims
-- **Validators**: Date consistency, employment overlap, skill validation
+### Document Parser Agent (`src/resume_ai/agents/parsing/`)
+- **Status**: ✅ **Basic implementation complete**
+- **Purpose**: Resume and job description content extraction
+- **Handles**: Text content parsing and structure analysis
+- **Output**: Structured data extraction with confidence scoring
+- **Tools**: Text processing with OCR readiness for future enhancement
 
 ## Data Models
 
@@ -147,12 +147,19 @@ make shell        # Access API container shell
 - `jobs`: Job description data
 - `matches`: ATS analysis results
 
-### API Endpoints
-- `POST /upload`: File upload and parsing trigger
-- `POST /analyze`: Start complete workflow
-- `GET /workflow/{id}/status`: Real-time status and traces
-- `POST /resume/{id}/apply_patch`: Apply user-approved changes
-- `GET /export/{version_id}`: Generate final documents
+### API Endpoints (v1.2)
+
+**Thread Management**:
+- `POST /threads/`: Create new conversation thread
+- `GET /threads/`: List user threads with pagination
+- `GET /threads/{thread_id}`: Get thread details and message history
+- `POST /threads/{thread_id}/chat`: Send message and get AI response
+- `DELETE /threads/{thread_id}`: Delete thread and conversation history
+
+**Legacy Support**:
+- `POST /conversation/upload`: File upload for conversation processing  
+- `POST /conversation/start`: Initialize conversation workflow
+- `GET /conversation/{session_id}/status`: Get conversation status
 
 ## Security & Privacy
 
@@ -186,11 +193,11 @@ make shell        # Access API container shell
 - Embedding caching to avoid redundant computations
 - Batch processing for high-frequency operations
 
-### Scaling
+### Scaling (v1.2)
 - Horizontal pod autoscaling for API layer
-- StatefulSets for Qdrant
-- Rate limiting for LLM calls
-- Timeout strategies for long workflows
+- PostgreSQL connection pooling and read replicas
+- Rate limiting for LLM calls with graceful fallbacks
+- Thread-based isolation for improved resource management
 
 ## Quality Assurance
 

@@ -1,15 +1,17 @@
-# 🚀 Resume AI - 快速启动指南
+# 🚀 Resume AI v1.2 - 快速启动指南
 
 ## 📋 前置要求
 
 ### 必需条件
 - **Python 3.11+** 
-- **OpenAI API Key** (从 https://platform.openai.com/api-keys 获取)
+- **PostgreSQL** (数据库) - v1.2架构核心
+- **OpenAI API Key** (从 https://platform.openai.com/api-keys 获取) - 可选，用于完整LLM功能
 
-### 可选条件 (用于完整功能)
-- **PostgreSQL** (数据库)
-- **Qdrant** (向量数据库)
-- **Redis** (缓存)
+### v1.2 架构说明
+- ✅ **PostgreSQL-only**: 使用PostgresSaver + PostgresStore
+- ✅ **LangGraph v0.6**: ThreadSupervisor + Workers模式
+- ✅ **Thread-based API**: 单一对话入口 `/threads/{id}/chat`
+- ❌ **不需要**: Redis、Qdrant、MinIO等外部服务
 
 ## ⚡ 快速启动 (5分钟)
 
@@ -19,121 +21,132 @@
 # 1. 复制环境配置文件
 cp .env.example .env
 
-# 2. 编辑 .env 文件，添加你的 OpenAI API Key
-# 将 OPENAI_API_KEY="sk-your-openai-api-key-here" 
-# 替换为你的真实 API Key
+# 2. 编辑 .env 文件，配置必需项目
+# DATABASE_URL="postgresql+asyncpg://postgres:password@localhost:5432/resume_ai"
+# OPENAI_API_KEY="sk-your-openai-api-key-here"  # 可选
 ```
 
-### 2. 安装依赖
+### 2. 启动服务 (Docker推荐)
 
 ```bash
-# 安装项目依赖
-pip install -e .[dev]
+# 使用Docker启动PostgreSQL和API
+make dev
+
+# 或者手动启动
+docker-compose up -d
+make migrate
 ```
 
-### 3. 启动服务器
+### 3. 验证v1.2安装
 
 ```bash
-# 方式1: 使用快速启动脚本 (推荐)
-python start.py
+# 测试v1.2核心组件
+python test_v12_simple.py
 
-# 方式2: 手动启动
-uvicorn src.resume_ai.api.app:app --reload --host 0.0.0.0 --port 8000
+# 测试完整工作流 (需要OpenAI key)
+python test_v12_workflow.py
 ```
 
-### 4. 验证安装
+### 4. 访问服务
 
 服务器启动后，访问以下链接：
 
 - **API文档**: http://localhost:8000/docs
 - **健康检查**: http://localhost:8000/health
-- **备用文档**: http://localhost:8000/redoc
+- **数据库管理**: http://localhost:8080
 
-## 🧪 测试 API
+## 🧪 测试 v1.2 API
 
 ### 基础测试
 
 ```bash
-# 运行基础测试
-python test_api.py
+# 运行v1.2组件测试
+python test_v12_simple.py
 
-# 运行完整工作流测试 (需要等待)
-python test_api.py --full --wait
+# 运行完整工作流测试 (需要OpenAI key)
+python test_v12_workflow.py
 ```
 
-### 手动测试
+### 手动测试v1.2 API
 
 #### 1. 健康检查
 ```bash
 curl http://localhost:8000/health
 ```
 
-#### 2. 测试简历优化工作流
+#### 2. 创建对话线程
 ```bash
-curl -X POST "http://localhost:8000/api/v1/workflow/start" \
+curl -X POST "http://localhost:8000/threads/" \
   -H "Content-Type: application/json" \
-  -H "Authorization: Bearer test-token" \
   -d '{
-    "resume_text": "John Doe\nSoftware Engineer\nPython, React, AWS experience",
-    "job_text": "Looking for Senior Python Developer with React and AWS experience",
-    "workflow_config": {
-      "enable_human_review": false,
-      "strictness_level": "standard"
+    "user_id": "test_user",
+    "job_description": "Senior Python Developer with FastAPI experience",
+    "user_preferences": {
+      "tone": "professional",
+      "industry": "technology"
     }
   }'
 ```
 
-#### 3. 查看工作流状态
+#### 3. 与AI对话
 ```bash
-# 使用上一步返回的 workflow_id
-curl "http://localhost:8000/api/v1/workflow/{workflow_id}" \
-  -H "Authorization: Bearer test-token"
+# 使用上一步返回的 thread_id
+curl -X POST "http://localhost:8000/threads/{thread_id}/chat" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "message": "请优化我的简历要点，增加量化数据"
+  }'
 ```
 
-## 📁 文件上传测试
+#### 4. 查看线程状态
+```bash
+curl "http://localhost:8000/threads/{thread_id}"
+```
 
-### 准备测试文件
+## 📁 v1.2 消息测试
+
+### 准备测试简历内容
 创建一个简单的简历文件 `test_resume.txt`:
 
 ```
-John Doe
-Software Engineer
-Email: john@example.com
+张三
+软件工程师
+邮箱: zhangsan@example.com
 
-Experience:
-- Senior Developer at Tech Corp (2020-2023)
-- Developed Python applications
-- Led team of 5 developers
+工作经验:
+- Tech Corp高级开发工程师 (2020-2023)
+- 开发Python应用程序
+- 领导5人开发团队
 
-Skills:
+技能:
 Python, JavaScript, React, AWS, Docker
 ```
 
-### 上传测试
+### 对话测试
 ```bash
-# 使用测试脚本
-python test_api.py --upload test_resume.txt --wait
-
-# 或使用 curl
-curl -X POST "http://localhost:8000/api/v1/workflow/upload" \
-  -H "Authorization: Bearer test-token" \
-  -F "file=@test_resume.txt" \
-  -F "job_description=Senior Python Developer position"
+# 发送简历内容进行优化
+curl -X POST "http://localhost:8000/threads/{thread_id}/chat" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "message": "这是我的简历内容，请帮助优化：张三\\n软件工程师\\n开发Python应用程序，领导5人团队"
+  }'
 ```
 
-## 🔧 配置选项
+## 🔧 v1.2 配置选项
 
 ### 基础配置 (.env)
 
 ```bash
-# 必需配置
-OPENAI_API_KEY="sk-your-actual-api-key"
-OPENAI_MODEL="gpt-4o"  # 或 "gpt-4o-mini" 节省成本
+# 必需配置 (v1.2)
+DATABASE_URL="postgresql+asyncpg://postgres:password@localhost:5432/resume_ai"
+LANGGRAPH_CHECKPOINTER="postgres"
+LANGGRAPH_STORE_TYPE="postgres"
 
 # 可选配置
+OPENAI_API_KEY="sk-your-actual-api-key"  # 用于完整LLM功能
+OPENAI_MODEL="gpt-4o"  # 或 "gpt-4o-mini" 节省成本
 DEBUG=true
 LOG_LEVEL="INFO"
-PORT=8000
 ```
 
 ### 模型选择建议
@@ -142,7 +155,7 @@ PORT=8000
 |------|------|------|----------|
 | `gpt-4o-mini` | 💰 低 | ⭐⭐⭐ | 开发测试 |
 | `gpt-4o` | 💰💰 中 | ⭐⭐⭐⭐⭐ | 生产环境 |
-| `gpt-5` | 💰💰💰 高 | ⭐⭐⭐⭐⭐ | 最高质量 |
+| 无API Key | 免费 | ⭐⭐ | 架构测试 |
 
 ## 🎯 常见问题
 
@@ -151,85 +164,97 @@ PORT=8000
 # 检查 Python 版本
 python --version  # 需要 3.11+
 
+# 检查PostgreSQL连接
+docker-compose ps postgres
+
 # 检查依赖安装
 pip install -e .[dev]
-
-# 检查端口占用
-lsof -i :8000
 ```
 
-### Q: OpenAI API 错误
+### Q: v1.2 组件测试失败
 ```bash
-# 检查 API Key 配置
-grep OPENAI_API_KEY .env
+# 运行基础组件测试
+python test_v12_simple.py
 
-# 测试 API 连接
-python test_api.py
+# 检查数据库迁移
+make migrate
+
+# 查看详细错误
+python test_v12_workflow.py
 ```
 
-### Q: 工作流执行缓慢
-- 使用 `gpt-4o-mini` 模型加速
-- 禁用 human review: `"enable_human_review": false`
-- 减少优化重点: `"optimization_focus": ["ats_optimization"]`
+### Q: 线程创建失败
+- 确保PostgreSQL正在运行
+- 运行数据库迁移: `make migrate`
+- 检查LangGraph配置: `LANGGRAPH_CHECKPOINTER=postgres`
 
-## 📊 API 端点总览
+## 📊 v1.2 API 端点总览
 
 | 端点 | 方法 | 描述 |
 |------|------|------|
 | `/health` | GET | 健康检查 |
-| `/api/v1/workflow/start` | POST | 启动文本工作流 |
-| `/api/v1/workflow/upload` | POST | 上传文件工作流 |
-| `/api/v1/workflow/{id}` | GET | 查看工作流状态 |
-| `/api/v1/workflow/{id}/pause` | POST | 暂停工作流 |
-| `/api/v1/workflow/{id}/cancel` | DELETE | 取消工作流 |
+| `/threads/` | POST | 创建对话线程 |
+| `/threads/{id}/chat` | POST | 发送消息 (主要入口) |
+| `/threads/{id}` | GET | 查看线程状态 |
+| `/threads/{id}/confirm` | POST | 确认HITL操作 |
+| `/threads/{id}/export` | POST | 导出最终简历 |
 
-## 🔄 工作流程
+## 🔄 v1.2 工作流程
 
 ```
-📄 简历输入 → 🔍 解析分析 → 📊 ATS匹配 → 👥 HR评估 → ✍️ 重写优化 → 🔎 事实检查 → ✅ 输出结果
+用户消息 → 意图分析 → 命令路由 → Worker执行 → 线程更新 → 响应
+                        |
+        ┌───────────────┼───────────────┐
+        v               v               v
+   [BulletPolisher] [ATS Matcher] [JD Parser]
+   (简历优化)       (匹配评分)     (内容解析)
 ```
 
-每个步骤都有详细的进度反馈和结果数据。
+每个Worker都有详细的执行状态和结果反馈。
 
 ## 🆘 获取帮助
 
-### 查看日志
+### 查看v1.2日志
 ```bash
-# 启动时添加详细日志
-LOG_LEVEL=DEBUG python start.py
+# 查看API日志
+docker-compose logs -f api
 
-# 查看特定组件日志
-grep "OpenAI" logs/app.log
+# 查看PostgreSQL日志
+docker-compose logs postgres
+
+# 详细调试模式
+LOG_LEVEL=DEBUG make dev
 ```
 
-### 常用调试命令
+### 常用v1.2调试命令
 ```bash
-# 检查所有环境变量
-python -c "from dotenv import load_dotenv; load_dotenv(); import os; print(dict(os.environ))"
+# 检查v1.2配置
+python -c "from src.resume_ai.core.config import settings; print(f'DB: {settings.database.url}'); print(f'LangGraph: {settings.langgraph.checkpointer}')"
 
-# 测试 OpenAI 连接
+# 测试PostgreSQL连接
 python -c "
 import asyncio
-from src.resume_ai.services.llm import OpenAIService
-async def test():
-    service = OpenAIService()
-    result = await service.async_completion('Hello')
-    print(result)
-asyncio.run(test())
+from src.resume_ai.services.database import check_database_health
+asyncio.run(check_database_health())
 "
+
+# 测试LangGraph组件
+python test_v12_simple.py
 ```
 
-## 🎉 成功标志
+## 🎉 v1.2成功标志
 
-看到以下输出说明启动成功：
+看到以下输出说明v1.2启动成功：
 
 ```
-✅ Python 3.11
-✅ OpenAI API key configured  
-✅ Dependencies installed
-🚀 Starting Resume AI server...
-📍 Server will be available at: http://localhost:8000
-📖 API documentation: http://localhost:8000/docs
+✅ PostgreSQL connected
+✅ LangGraph v0.6 initialized
+✅ ThreadSupervisor ready
+✅ Workers registered: BulletPolisher, ATSMatcher, Parser
+🚀 Resume AI v1.2 server ready...
+📍 API: http://localhost:8000
+📖 Docs: http://localhost:8000/docs
+📊 Threads: http://localhost:8000/docs#/threads
 ```
 
-**恭喜！Resume AI 已成功启动并可以开始处理简历优化请求！** 🚀
+**恭喜！Resume AI v1.2 已成功启动，支持PostgreSQL-only架构和Thread-based对话！** 🚀

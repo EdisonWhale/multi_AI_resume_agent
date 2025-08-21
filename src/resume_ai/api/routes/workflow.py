@@ -10,12 +10,12 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, UploadFi
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from ...core.dependencies import get_openai_service, get_database, get_vector_store
+from ...core.dependencies import get_openai_service, get_database
 from ...core.exceptions import WorkflowError, ResourceNotFoundError
 from ...core.logging import get_logger
 from ...services.llm import OpenAIService
 from ...services.database import DatabaseService
-from ...services.vector_store import VectorStoreService
+# from ...services.vector_store import VectorStoreService  # TODO: Implement when needed
 from ...schemas.workflow import WorkflowState, WorkflowConfig
 from ...workflows.master import MasterWorkflow
 from ...agents.parsing.agent import ParsingAgent
@@ -118,7 +118,7 @@ async def upload_resume(
     background_tasks: BackgroundTasks = BackgroundTasks(),
     openai_service: OpenAIService = Depends(get_openai_service),
     db_service: DatabaseService = Depends(get_database),
-    vector_service: VectorStoreService = Depends(get_vector_store)
+    # vector_service: VectorStoreService = Depends(get_vector_store)  # TODO: Implement when needed
 ):
     """Upload resume file and start optimization workflow."""
     try:
@@ -186,7 +186,7 @@ async def start_workflow(
     background_tasks: BackgroundTasks,
     openai_service: OpenAIService = Depends(get_openai_service),
     db_service: DatabaseService = Depends(get_database),
-    vector_service: VectorStoreService = Depends(get_vector_store)
+    # vector_service: VectorStoreService = Depends(get_vector_store)  # TODO: Implement when needed
 ):
     """Start a new resume optimization workflow."""
     logger.info(
@@ -426,7 +426,7 @@ async def _execute_workflow(
     user_id: str,
     openai_service: OpenAIService,
     db_service: DatabaseService,
-    vector_service: VectorStoreService
+    # vector_service: VectorStoreService  # TODO: Implement when needed
 ):
     """Execute the complete workflow in background."""
     start_time = datetime.utcnow()
@@ -503,7 +503,7 @@ async def _execute_text_workflow(
     user_id: str,
     openai_service: OpenAIService,
     db_service: DatabaseService,
-    vector_service: VectorStoreService
+    # vector_service: VectorStoreService  # TODO: Implement when needed
 ):
     """Execute workflow for text-based resume input."""
     start_time = datetime.utcnow()

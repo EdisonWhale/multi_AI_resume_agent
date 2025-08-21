@@ -38,13 +38,9 @@ docker-compose ps
 echo "📊 Running database migrations..."
 docker-compose exec api python -m resume_ai.cli migrate
 
-# Initialize vector database
-echo "🔍 Initializing vector database..."
-docker-compose exec api python -c "
-import asyncio
-from src.resume_ai.services.vector_store import initialize_vector_store
-asyncio.run(initialize_vector_store())
-"
+# Test v1.2 functionality
+echo "🧪 Testing v1.2 components..."
+docker-compose exec api python test_v12_simple.py
 
 echo "✅ Development environment setup complete!"
 echo ""
@@ -52,7 +48,6 @@ echo "🌐 Services available at:"
 echo "  - API: http://localhost:8000"
 echo "  - API Docs: http://localhost:8000/docs"
 echo "  - Database Admin: http://localhost:8080"
-echo "  - MinIO Console: http://localhost:9001"
 echo ""
 echo "🔧 Useful commands:"
 echo "  - View logs: docker-compose logs -f"

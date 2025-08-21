@@ -4,7 +4,7 @@ import os
 from functools import lru_cache
 from typing import Any, Dict, List, Optional, Union
 
-from pydantic import Field, validator
+from pydantic import Field, validator, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -146,17 +146,29 @@ class Settings(BaseSettings):
     api_host: str = Field("0.0.0.0", description="API host")
     api_port: int = Field(8000, description="API port")
     api_prefix: str = Field("/api/v1", description="API prefix")
-    cors_origins: List[str] = Field(
-        default=["http://localhost:3000"],
-        description="CORS allowed origins"
-    )
+    # CORS configuration - handling environment variables properly
+    cors_origins_raw: Optional[str] = Field(default=None, alias="CORS_ORIGINS")
     
-    @validator("cors_origins", pre=True)
-    def parse_cors_origins(cls, v):
-        """Parse CORS origins from comma-separated string or list."""
-        if isinstance(v, str):
-            return [origin.strip() for origin in v.split(",") if origin.strip()]
-        return v
+    @property
+    def cors_origins(self) -> List[str]:
+        """Get parsed CORS origins."""
+        if self.cors_origins_raw is None or not self.cors_origins_raw.strip():
+            return ["http://localhost:3000"]
+        
+        raw_value = self.cors_origins_raw.strip()
+        
+        # Handle JSON format
+        if raw_value.startswith("[") and raw_value.endswith("]"):
+            try:
+                import json
+                return json.loads(raw_value)
+            except (json.JSONDecodeError, ValueError):
+                pass
+        
+        # Handle comma-separated format
+        origins = [origin.strip() for origin in raw_value.split(",") if origin.strip()]
+        return origins if origins else ["http://localhost:3000"]
+    
     
     # Nested settings - PostgreSQL-only architecture (v1.2 compliant)
     database: DatabaseSettings = Field(default_factory=DatabaseSettings)
@@ -182,18 +194,6 @@ class Settings(BaseSettings):
         if v.upper() not in valid_levels:
             raise ValueError(f"Log level must be one of {valid_levels}")
         return v.upper()
-    
-    @validator("cors_origins", pre=True)
-    def parse_cors_origins(cls, v: Union[str, List[str]]) -> List[str]:
-        """Parse CORS origins from string or list."""
-        if isinstance(v, str):
-            # Handle JSON string format: '["http://localhost:3000"]'
-            if v.startswith("[") and v.endswith("]"):
-                import json
-                return json.loads(v)
-            # Handle comma-separated format: "http://localhost:3000,http://localhost:8080"
-            return [origin.strip() for origin in v.split(",")]
-        return v
 
 
 @lru_cache()

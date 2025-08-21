@@ -7,7 +7,11 @@ from typing import Any, Dict, List, Optional, Type, Union
 from collections import deque
 from functools import wraps
 
-import tiktoken
+try:
+    import tiktoken
+    TIKTOKEN_AVAILABLE = True
+except ImportError:
+    TIKTOKEN_AVAILABLE = False
 from openai import AsyncOpenAI, OpenAI
 from openai.types.chat import ChatCompletion
 from pydantic import BaseModel
@@ -57,6 +61,10 @@ class TokenManager:
     @staticmethod
     def count_tokens(text: str, model: str = "gpt-4o") -> int:
         """Count tokens in text for given model."""
+        if not TIKTOKEN_AVAILABLE:
+            # Rough estimation: ~4 chars per token
+            return len(text) // 4
+        
         try:
             encoding = tiktoken.encoding_for_model(model)
             return len(encoding.encode(text))
