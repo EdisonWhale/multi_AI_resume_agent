@@ -1,0 +1,47 @@
+{
+  "summary": {
+    "total": 6,
+    "passed": 3,
+    "failed": 3,
+    "success_rate": 50.0,
+    "duration_seconds": 2.150599241256714
+  },
+  "tests": [
+    {
+      "name": "Health Check",
+      "passed": true,
+      "details": "Version: 1.2.0",
+      "timestamp": "2025-08-21T18:47:31.188171"
+    },
+    {
+      "name": "Create Thread",
+      "passed": true,
+      "details": "Thread ID: thread_06371df0-718b-49b4-b086-17c7b55d6614",
+      "timestamp": "2025-08-21T18:47:31.241398"
+    },
+    {
+      "name": "Thread Chat",
+      "passed": false,
+      "details": "HTTP 500: {\"error\":{\"type\":\"DatabaseError\",\"code\":\"DB_SESSION_ERROR\",\"message\":\"Failed to create database sess",
+      "timestamp": "2025-08-21T18:47:33.274103"
+    },
+    {
+      "name": "Start Conversation",
+      "passed": true,
+      "details": "Conversation ID: 42a7ab0a-8295-44b6-93e6-ac350be684fb",
+      "timestamp": "2025-08-21T18:47:33.309134"
+    },
+    {
+      "name": "Conversation Message",
+      "passed": false,
+      "details": "HTTP 500: {\"error\":{\"type\":\"DatabaseError\",\"code\":\"DB_SESSION_ERROR\",\"message\":\"Failed to create database sess",
+      "timestamp": "2025-08-21T18:47:33.322117"
+    },
+    {
+      "name": "File Upload",
+      "passed": false,
+      "details": "HTTP 500: {\"error\":{\"type\":\"DatabaseError\",\"code\":\"DB_SESSION_ERROR\",\"message\":\"Failed to create database sess",
+      "timestamp": "2025-08-21T18:47:33.333676"
+    }
+  ]
+}

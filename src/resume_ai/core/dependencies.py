@@ -72,44 +72,54 @@ async def get_postgres_saver():
     try:
         from langgraph.checkpoint.postgres import PostgresSaver
         
-        # Use the same database URL as the main application
-        saver = PostgresSaver.from_conn_string(
-            settings.database.url,
-            table_name=settings.langgraph.postgres_table_name
-        )
+        # Convert async URL to sync URL for PostgresSaver
+        sync_url = settings.database.url.replace("+asyncpg", "").replace("sqlite+aiosqlite", "sqlite")
         
-        # Initialize the saver (creates tables if needed)
-        await saver.setup()
+        # Handle PostgreSQL URL conversion properly
+        if "postgresql" in sync_url:
+            # Remove async driver and ensure proper postgres:// scheme
+            sync_url = sync_url.replace("postgresql+asyncpg://", "postgresql://")
+            sync_url = sync_url.replace("postgresql://", "postgres://")  # PostgresSaver prefers postgres://
+        
+        # Create PostgresSaver properly - it handles its own connection management
+        saver = PostgresSaver.from_conn_string(sync_url)
+        
+        # Setup tables if needed
+        try:
+            saver.setup()
+        except Exception as setup_error:
+            # Log but don't fail - tables might already exist
+            from ..core.logging import get_logger
+            logger = get_logger(__name__)
+            logger.warning(f"PostgresSaver setup warning (tables may exist): {setup_error}")
         
         return saver
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="LangGraph checkpointer unavailable"
+            detail=f"LangGraph checkpointer unavailable: {str(e)}"
         ) from e
 
 
 async def get_conversation_store():
     """Get LangGraph Store dependency for cross-session memory."""
     try:
-        from langgraph.store.postgres import PostgresStore
-        
-        store = PostgresStore.from_conn_string(
-            settings.database.url,
-            namespace=settings.langgraph.store_namespace
-        )
-        
-        return store
+        # TODO: Implement when Store is available in LangGraph
+        # from langgraph.store.postgres import PostgresStore
+        # store = PostgresStore.from_conn_string(
+        #     settings.database.url,
+        #     namespace=settings.langgraph.store_namespace
+        # )
+        # return store
+        return None  # Temporary fallback
     except Exception as e:
-        # Fallback to in-memory store
-        from langgraph.store import InMemoryStore
-        return InMemoryStore()
+        return None  # Temporary fallback
 
 
 async def get_conversation_service(
     db_session: AsyncSession = Depends(get_database_session),
     postgres_saver = Depends(get_postgres_saver),
-    conversation_store = Depends(get_conversation_store)
+    # conversation_store = Depends(get_conversation_store)  # TODO: Uncomment when Store is available
 ):
     """Get conversation service dependency."""
     from ..services.conversation import ConversationService
@@ -117,7 +127,7 @@ async def get_conversation_service(
     try:
         service = ConversationService(
             checkpointer=postgres_saver,
-            store=conversation_store,
+            # store=conversation_store,  # TODO: Add when Store is available
             db_session=db_session
         )
         

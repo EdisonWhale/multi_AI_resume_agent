@@ -3,10 +3,21 @@
 import uuid
 from datetime import datetime
 from enum import Enum
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional, Union, Annotated
 from typing_extensions import TypedDict
 
 from pydantic import BaseModel, Field, validator
+
+# Import LangGraph reducers for proper state management
+try:
+    from operator import add
+    from langgraph.graph.message import add_messages
+except ImportError:
+    # Fallback if LangGraph not available
+    def add_messages(x: list, y: list) -> list:
+        return x + y
+    def add(x: list, y: list) -> list:
+        return x + y
 
 
 class ThreadStage(str, Enum):
@@ -94,14 +105,14 @@ class ThreadState(TypedDict, total=False):
     v1.2 ThreadState schema for LangGraph.
     
     Simplified, PostgreSQL-only state management.
-    Compatible with LangGraph v0.6 type requirements.
+    Compatible with LangGraph v0.6 type requirements with proper reducers.
     """
     # Core identifiers
     thread_id: str
     user_id: str
     
     # Current processing status
-    current_stage: ThreadStage
+    current_stage: str  # Simplified from enum to string for serialization
     progress_percentage: float
     waiting_for_user: bool
     expected_user_input: Optional[str]
@@ -111,9 +122,9 @@ class ThreadState(TypedDict, total=False):
     interrupt_reason: Optional[str]
     pending_approval: Optional[Dict[str, Any]]
     
-    # Message history
-    messages: List[ThreadMessage]
-    assistant_messages: List[ThreadMessage]  # Recent assistant responses for API
+    # Message history - Using reducer for proper LangGraph v0.6 support
+    messages: Annotated[List[Dict[str, Any]], add_messages]  # Simplified message format
+    assistant_messages: Annotated[List[Dict[str, Any]], add_messages]  # Recent assistant responses for API
     
     # Resume content and optimization
     original_resume: Optional[Dict[str, Any]]
@@ -124,14 +135,14 @@ class ThreadState(TypedDict, total=False):
     # ATS optimization data
     ats_score: Optional[float]
     ats_feedback: Optional[Dict[str, Any]]
-    optimization_suggestions: List[Dict[str, Any]]
-    applied_changes: List[Dict[str, Any]]
+    optimization_suggestions: Annotated[List[Dict[str, Any]], add]  # Using reducer
+    applied_changes: Annotated[List[Dict[str, Any]], add]  # Using reducer
     
-    # Worker states
-    active_worker: Optional[WorkerType]
-    worker_states: Dict[WorkerType, WorkerState]
-    last_command: Optional[CommandType]
-    command_history: List[Dict[str, Any]]
+    # Worker states - Simplified to avoid complex object serialization
+    active_worker: Optional[str]  # Simplified from enum to string
+    worker_states: Dict[str, Dict[str, Any]]  # Simplified worker state structure
+    last_command: Optional[str]  # Simplified from enum to string
+    command_history: Annotated[List[Dict[str, Any]], add]  # Using reducer
     
     # User preferences and configuration
     user_preferences: Dict[str, Any]
@@ -143,13 +154,13 @@ class ThreadState(TypedDict, total=False):
     debug_info: Dict[str, Any]
     
     # Availability and actions
-    available_actions: List[str]
+    available_actions: Annotated[List[str], add]  # Using reducer
     can_export: bool
     
-    # Timing and metadata
-    created_at: datetime
-    last_activity_at: datetime
-    completed_at: Optional[datetime]
+    # Timing and metadata - Using ISO strings for datetime serialization
+    created_at: str  # ISO datetime string
+    last_activity_at: str  # ISO datetime string
+    completed_at: Optional[str]  # ISO datetime string
 
 
 # API Request/Response models
@@ -222,14 +233,34 @@ def create_initial_thread_state(
 ) -> ThreadState:
     """Create initial ThreadState for new thread."""
     now = datetime.utcnow()
+    now_iso = now.isoformat()
     
-    # Initialize worker states
+    # Initialize worker states - simplified structure
     worker_states = {}
     for worker_type in WorkerType:
-        worker_states[worker_type] = WorkerState(
-            worker_type=worker_type,
-            is_active=False
-        )
+        worker_states[worker_type.value] = {
+            "worker_type": worker_type.value,
+            "is_active": False,
+            "last_result": None,
+            "error_count": 0,
+            "last_error": None,
+            "execution_time_ms": 0,
+            "total_executions": 0
+        }
+    
+    # Create initial message in simplified format
+    initial_message = {
+        "id": str(uuid.uuid4()),
+        "role": MessageRole.SYSTEM.value,
+        "content": "线程已初始化，等待用户上传简历或发送消息开始优化流程",
+        "timestamp": now_iso,
+        "metadata": {"source": "initialization"},
+        "worker_type": None,
+        "command_type": None,
+        "attachments": [],
+        "requires_user_input": False,
+        "expected_input_type": None
+    }
     
     return ThreadState(
         # Core identifiers
@@ -237,7 +268,7 @@ def create_initial_thread_state(
         user_id=user_id,
         
         # Processing status
-        current_stage=ThreadStage.INITIALIZED,
+        current_stage=ThreadStage.INITIALIZED.value,
         progress_percentage=0.0,
         waiting_for_user=True,
         expected_user_input="resume_upload_or_message",
@@ -247,15 +278,8 @@ def create_initial_thread_state(
         interrupt_reason=None,
         pending_approval=None,
         
-        # Messages
-        messages=[
-            ThreadMessage(
-                role=MessageRole.SYSTEM,
-                content="线程已初始化，等待用户上传简历或发送消息开始优化流程",
-                timestamp=now,
-                metadata={"source": "initialization"}
-            )
-        ],
+        # Messages - simplified format for serialization
+        messages=[initial_message],
         assistant_messages=[],
         
         # Resume data
@@ -270,7 +294,7 @@ def create_initial_thread_state(
         optimization_suggestions=[],
         applied_changes=[],
         
-        # Worker management
+        # Worker management - simplified
         active_worker=None,
         worker_states=worker_states,
         last_command=None,
@@ -289,9 +313,9 @@ def create_initial_thread_state(
         available_actions=["upload_resume", "send_message", "get_help"],
         can_export=False,
         
-        # Timestamps
-        created_at=now,
-        last_activity_at=now,
+        # Timestamps - ISO strings for serialization
+        created_at=now_iso,
+        last_activity_at=now_iso,
         completed_at=None
     )
 
@@ -300,14 +324,20 @@ def create_user_message(
     content: str,
     attachments: Optional[List[MessageAttachment]] = None,
     metadata: Optional[Dict[str, Any]] = None
-) -> ThreadMessage:
-    """Create a user message."""
-    return ThreadMessage(
-        role=MessageRole.USER,
-        content=content,
-        attachments=attachments or [],
-        metadata=metadata or {}
-    )
+) -> Dict[str, Any]:
+    """Create a user message in simplified format for LangGraph state."""
+    return {
+        "id": str(uuid.uuid4()),
+        "role": MessageRole.USER.value,
+        "content": content,
+        "timestamp": datetime.utcnow().isoformat(),
+        "metadata": metadata or {},
+        "worker_type": None,
+        "command_type": None,
+        "attachments": [att.dict() if hasattr(att, 'dict') else att for att in (attachments or [])],
+        "requires_user_input": False,
+        "expected_input_type": None
+    }
 
 
 def create_assistant_message(
@@ -315,26 +345,37 @@ def create_assistant_message(
     worker_type: Optional[WorkerType] = None,
     command_type: Optional[CommandType] = None,
     metadata: Optional[Dict[str, Any]] = None
-) -> ThreadMessage:
-    """Create an assistant message."""
-    return ThreadMessage(
-        role=MessageRole.ASSISTANT,
-        content=content,
-        worker_type=worker_type,
-        command_type=command_type,
-        metadata=metadata or {}
-    )
+) -> Dict[str, Any]:
+    """Create an assistant message in simplified format for LangGraph state."""
+    return {
+        "id": str(uuid.uuid4()),
+        "role": MessageRole.ASSISTANT.value,
+        "content": content,
+        "timestamp": datetime.utcnow().isoformat(),
+        "metadata": metadata or {},
+        "worker_type": worker_type.value if worker_type else None,
+        "command_type": command_type.value if command_type else None,
+        "attachments": [],
+        "requires_user_input": False,
+        "expected_input_type": None
+    }
 
 
 def create_supervisor_message(
     content: str,
     command_type: Optional[CommandType] = None,
     metadata: Optional[Dict[str, Any]] = None
-) -> ThreadMessage:
-    """Create a supervisor message."""
-    return ThreadMessage(
-        role=MessageRole.SUPERVISOR,
-        content=content,
-        command_type=command_type,
-        metadata=metadata or {}
-    )
+) -> Dict[str, Any]:
+    """Create a supervisor message in simplified format for LangGraph state."""
+    return {
+        "id": str(uuid.uuid4()),
+        "role": MessageRole.SUPERVISOR.value,
+        "content": content,
+        "timestamp": datetime.utcnow().isoformat(),
+        "metadata": metadata or {},
+        "worker_type": None,
+        "command_type": command_type.value if command_type else None,
+        "attachments": [],
+        "requires_user_input": False,
+        "expected_input_type": None
+    }

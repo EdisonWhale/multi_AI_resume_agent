@@ -95,7 +95,6 @@ async def get_conversation_master() -> ConversationMaster:
         
         conversation_master = ConversationMaster(
             checkpointer=checkpointer,
-            store=store,
             enable_interrupts=True
         )
     

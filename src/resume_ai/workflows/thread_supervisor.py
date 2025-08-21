@@ -52,7 +52,7 @@ class ThreadSupervisor:
     def __init__(
         self,
         checkpointer: BaseCheckpointSaver,
-        store: BaseStore,
+        store: Optional[BaseStore] = None,
         enable_human_in_loop: bool = True,
         interrupt_before: Optional[List[str]] = None
     ):
@@ -65,11 +65,14 @@ class ThreadSupervisor:
         self.workers = {}
         self._initialize_workers()
         
-        # Build LangGraph workflow
-        self.workflow_graph = self._build_workflow_graph()
-        self.compiled_graph = None
-        
-        logger.info("ThreadSupervisor initialized with PostgreSQL-only architecture")
+        # Build and compile LangGraph workflow immediately
+        try:
+            self.workflow_graph = self._build_workflow_graph()
+            self.compiled_graph = self._compile_workflow()
+            logger.info("ThreadSupervisor initialized with PostgreSQL-only architecture")
+        except Exception as e:
+            logger.error(f"Failed to initialize ThreadSupervisor: {str(e)}")
+            raise WorkflowError(f"ThreadSupervisor initialization failed: {str(e)}")
     
     def _initialize_workers(self):
         """Initialize specialized worker agents."""
@@ -131,6 +134,23 @@ class ThreadSupervisor:
         
         return workflow
     
+    def _compile_workflow(self):
+        """Compile the workflow graph with proper configuration."""
+        try:
+            # Compile the workflow with production settings
+            compiled = self.workflow_graph.compile(
+                checkpointer=self.checkpointer,
+                interrupt_before=self.interrupt_before if self.enable_human_in_loop else None,
+                debug=False  # Set to True for debugging
+            )
+            
+            logger.info("LangGraph workflow compiled successfully")
+            return compiled
+            
+        except Exception as e:
+            logger.error(f"Failed to compile workflow: {str(e)}")
+            raise WorkflowError(f"Workflow compilation failed: {str(e)}")
+    
     async def initialize_thread(
         self,
         thread_id: str,
@@ -138,12 +158,9 @@ class ThreadSupervisor:
     ) -> ThreadState:
         """Initialize new thread with LangGraph workflow."""
         try:
-            # Compile workflow if not already done
+            # Ensure the graph is compiled
             if not self.compiled_graph:
-                self.compiled_graph = self.workflow_graph.compile(
-                    checkpointer=self.checkpointer,
-                    interrupt_before=self.interrupt_before if self.enable_human_in_loop else []
-                )
+                raise WorkflowError("Workflow graph not compiled. ThreadSupervisor initialization failed.")
             
             # Create RunnableConfig with thread_id
             config = RunnableConfig(configurable={"thread_id": thread_id})
@@ -303,10 +320,10 @@ class ThreadSupervisor:
             # Get last user message
             messages = state.get("messages", [])
             if not messages:
-                return {"current_stage": ThreadStage.WAITING_FOR_RESUME}
+                return {"current_stage": "waiting_for_resume"}
             
             last_message = messages[-1]
-            if last_message.role != MessageRole.USER:
+            if last_message.get("role") != MessageRole.USER.value:
                 return state  # No action needed
             
             # Analyze intent and determine command
@@ -323,9 +340,9 @@ class ThreadSupervisor:
             
             return {
                 "messages": updated_messages,
-                "last_command": command,
-                "active_worker": self._command_to_worker(command),
-                "current_stage": ThreadStage.ANALYZING_CONTENT,
+                "last_command": command.value,
+                "active_worker": self._command_to_worker(command).value if self._command_to_worker(command) else None,
+                "current_stage": ThreadStage.ANALYZING_CONTENT.value,
                 "progress_percentage": min(state.get("progress_percentage", 0) + 10, 90)
             }
             
@@ -334,7 +351,7 @@ class ThreadSupervisor:
             return {
                 "error_count": state.get("error_count", 0) + 1,
                 "last_error": str(e),
-                "current_stage": ThreadStage.FAILED
+                "current_stage": ThreadStage.FAILED.value
             }
     
     async def _bullet_polisher_node(self, state: ThreadState) -> Dict[str, Any]:
@@ -600,19 +617,19 @@ class ThreadSupervisor:
             logger.error(f"Routing error: {str(e)}")
             return "end"
     
-    async def _analyze_intent(self, message: ThreadMessage, state: ThreadState) -> CommandType:
+    async def _analyze_intent(self, message: Dict[str, Any], state: ThreadState) -> CommandType:
         """Analyze user message intent and determine appropriate command."""
         try:
-            content = message.content.lower()
-            attachments = message.attachments
+            content = message.get("content", "").lower()
+            attachments = message.get("attachments", [])
             
             # Check for explicit command hint
-            command_hint = message.metadata.get("command_hint")
+            command_hint = message.get("metadata", {}).get("command_hint")
             if command_hint:
                 return CommandType(command_hint)
             
             # File upload intent
-            if attachments and any(att.filename.endswith(('.pdf', '.docx', '.doc')) for att in attachments):
+            if attachments and any(att.get("filename", "").endswith(('.pdf', '.docx', '.doc')) for att in attachments):
                 return CommandType.PARSE_RESUME
             
             # Intent analysis based on content

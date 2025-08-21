@@ -112,6 +112,50 @@ class ConversationService:
             logger.error(f"Failed to create conversation thread: {str(e)}")
             raise ConversationError(f"Failed to create conversation: {str(e)}") from e
     
+    async def create_thread_record(
+        self,
+        thread_id: str,
+        user_id: str,
+        initial_state: Dict[str, Any]
+    ) -> Optional[ConversationThread]:
+        """
+        Create a new thread record in the database.
+        
+        Args:
+            thread_id: Thread ID
+            user_id: User ID
+            initial_state: Initial thread state
+            
+        Returns:
+            ConversationThread record if successful, None otherwise
+        """
+        try:
+            # Extract UUID from thread_id if it has prefix, otherwise generate new one
+            if thread_id.startswith("thread_"):
+                actual_uuid = thread_id[7:]  # Remove "thread_" prefix
+            else:
+                actual_uuid = thread_id
+                
+            thread_record = ConversationThread(
+                id=uuid.UUID(actual_uuid),
+                user_id=user_id,
+                langgraph_thread_id=thread_id,  # Store the full thread_id as is
+                status="active"
+                # Note: initial_state can be stored in conversation_config if needed
+            )
+            
+            self.db_session.add(thread_record)
+            await self.db_session.commit()
+            await self.db_session.refresh(thread_record)
+            
+            logger.info(f"Created thread record: {thread_id}")
+            return thread_record
+            
+        except Exception as e:
+            await self.db_session.rollback()
+            logger.error(f"Failed to create thread record: {e}")
+            return None
+    
     async def get_conversation_thread(self, thread_id: str) -> Optional[ConversationThread]:
         """Get conversation thread by ID."""
         
