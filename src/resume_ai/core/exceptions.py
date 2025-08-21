@@ -86,3 +86,8 @@ class ResourceNotFoundError(ResumeAIException):
 class ResourceConflictError(ResumeAIException):
     """Raised when resource conflict occurs."""
     pass
+
+
+class ConversationError(ResumeAIException):
+    """Raised when conversation operations fail."""
+    pass

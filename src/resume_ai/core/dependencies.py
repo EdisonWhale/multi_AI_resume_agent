@@ -2,7 +2,7 @@
 
 from typing import AsyncGenerator
 
-from fastapi import HTTPException, status
+from fastapi import Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .config import settings
@@ -95,3 +95,65 @@ async def get_qdrant_client():
 def get_settings():
     """Get application settings dependency."""
     return settings
+
+
+async def get_postgres_saver():
+    """Get LangGraph PostgresSaver dependency."""
+    try:
+        from langgraph.checkpoint.postgres import PostgresSaver
+        
+        # Use the same database URL as the main application
+        saver = PostgresSaver.from_conn_string(
+            settings.database.url,
+            table_name=settings.langgraph.postgres_table_name
+        )
+        
+        # Initialize the saver (creates tables if needed)
+        await saver.setup()
+        
+        return saver
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="LangGraph checkpointer unavailable"
+        ) from e
+
+
+async def get_conversation_store():
+    """Get LangGraph Store dependency for cross-session memory."""
+    try:
+        from langgraph.store.postgres import PostgresStore
+        
+        store = PostgresStore.from_conn_string(
+            settings.database.url,
+            namespace=settings.langgraph.store_namespace
+        )
+        
+        return store
+    except Exception as e:
+        # Fallback to in-memory store
+        from langgraph.store import InMemoryStore
+        return InMemoryStore()
+
+
+async def get_conversation_service(
+    db_session: AsyncSession = Depends(get_database_session),
+    postgres_saver = Depends(get_postgres_saver),
+    conversation_store = Depends(get_conversation_store)
+):
+    """Get conversation service dependency."""
+    from ..services.conversation import ConversationService
+    
+    try:
+        service = ConversationService(
+            checkpointer=postgres_saver,
+            store=conversation_store,
+            db_session=db_session
+        )
+        
+        return service
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Conversation service unavailable"
+        ) from e

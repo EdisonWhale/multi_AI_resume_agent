@@ -46,6 +46,23 @@ async def initialize_services() -> None:
         await initialize_vector_store()
         logger.info("Vector store initialized")
         
+        # Initialize conversation system (LangGraph PostgresSaver and Store)
+        from ..core.dependencies import get_postgres_saver, get_conversation_store
+        
+        # Initialize LangGraph PostgresSaver
+        try:
+            postgres_saver = await get_postgres_saver()
+            logger.info("LangGraph PostgresSaver initialized")
+        except Exception as e:
+            logger.warning("Failed to initialize PostgresSaver", error=str(e))
+            
+        # Initialize conversation store
+        try:
+            conversation_store = await get_conversation_store()
+            logger.info("LangGraph conversation store initialized")
+        except Exception as e:
+            logger.warning("Failed to initialize conversation store", error=str(e))
+        
         # Initialize other services as needed
         logger.info("All services initialized successfully")
         
@@ -127,6 +144,7 @@ def setup_exception_handlers(app: FastAPI) -> None:
         
         status_code_map = {
             "ValidationError": 400,
+            "ConversationError": 400,
             "FileProcessingError": 422,
             "AgentExecutionError": 500,
             "WorkflowError": 500,

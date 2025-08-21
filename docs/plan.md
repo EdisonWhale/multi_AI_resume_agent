@@ -23,7 +23,7 @@ ASCII 总览（后端）：
 [User] --> Upload Resume / Paste JD
    |
    v
-[API (FastAPI)]  <-- simple frontend calls
+[API (FastAPI)]  <-- client API calls
    |
    v
 [LangGraph Orchestrator (Master Agent)]  <-- main controller node
@@ -58,7 +58,7 @@ ASCII 总览（后端）：
 
 ## A. Master Agent（Orchestrator）
 
-* **职责**：接收用户事件（上传/粘贴JD/对话指令），维护流程状态（state machine），分派/监听子 Agent，收集中间证据（evidence），向前端返回可交互的“步骤视图/trace”。
+* **职责**：接收用户事件（上传/粘贴JD/对话指令），维护流程状态（state machine），分派/监听子 Agent，收集中间证据（evidence），向客户端返回可交互的"步骤视图/trace"。
 * **实现要点**：
 
   * 使用 LangGraph 来建图（节点 = 子 Agent），每个节点有入参/出参，允许手动暂停（等待用户确认）。LangGraph 的多 agent、handoff 模式非常适合此类场景。([Langchain][2])
@@ -176,7 +176,7 @@ ASCII 总览（后端）：
 
 ## 1) JSON 模式（关键片段）
 
-* 使用 **JSON Resume schema** 作为内部 canonical（方便 Reactive-Resume 前端直接导入/导出）。([JSON Resume][7])
+* 使用 **JSON Resume schema** 作为内部 canonical（方便客户端应用直接导入/导出）。([JSON Resume][7])
 
 简化 `resume`（核心）：
 
@@ -343,7 +343,7 @@ def rewrite_node(ctx):
     suggestions = ctx.get("hr_suggestions")
     patches = call_rewrite_llm(resume, suggestions)
     ctx.set("patches", patches)
-    # graph can pause here and wait for frontend user accept/modify
+    # graph can pause here and wait for user accept/modify
     return "fact_check"
 ```
 
@@ -373,7 +373,7 @@ def rewrite_node(ctx):
 * Resume-Matcher：已有开源 ATS / 匹配实现可参考（特征工程思路）。([GitHub][18])
 * Qdrant：适合大规模向量检索的向量数据库（hybrid/search）。([Qdrant][5])
 * Langfuse：LLM 调用 & agent trace / 可观测性平台（自托管或 SaaS）。([Langfuse][6])
-* JSON Resume：建议采用的 canonical resume schema（便于前端互操作）。([JSON Resume][7])
+* JSON Resume：建议采用的 canonical resume schema（便于客户端互操作）。([JSON Resume][7])
 
 ---
 [1]: https://github.com/langchain-ai/langgraph?utm_source=chatgpt.com "langchain-ai/langgraph: Build resilient language agents as ..."

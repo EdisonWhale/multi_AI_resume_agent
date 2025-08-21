@@ -1,15 +1,18 @@
 """Simplified middleware for POC."""
 
 import time
+import asyncio
 from typing import Callable
 from uuid import uuid4
 
-from fastapi import Request, Response
+from fastapi import Request, Response, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.responses import JSONResponse
 
 from .config import settings
 from .logging import get_logger
+from .exceptions import ConversationError, WorkflowError
 
 logger = get_logger(__name__)
 
@@ -66,10 +69,110 @@ class SimpleLoggingMiddleware(BaseHTTPMiddleware):
             raise
 
 
-def setup_middleware(app) -> None:
-    """Configure basic middleware for POC."""
+class ConversationErrorMiddleware(BaseHTTPMiddleware):
+    """Enhanced error handling middleware for conversation and LangGraph workflows."""
     
-    # CORS middleware (essential for frontend)
+    async def dispatch(self, request: Request, call_next: Callable) -> Response:
+        """Handle conversation-specific errors with appropriate responses."""
+        request_id = getattr(request.state, "request_id", "unknown")
+        
+        try:
+            response = await call_next(request)
+            return response
+            
+        except asyncio.TimeoutError as e:
+            logger.warning(
+                "Conversation timeout",
+                request_id=request_id,
+                path=request.url.path,
+                error=str(e)
+            )
+            return JSONResponse(
+                status_code=408,
+                content={
+                    "error": {
+                        "type": "ConversationTimeout",
+                        "message": "The conversation workflow timed out. Please try again.",
+                        "request_id": request_id,
+                        "suggested_action": "retry_with_shorter_operation"
+                    }
+                }
+            )
+            
+        except ConversationError as e:
+            logger.warning(
+                "Conversation error",
+                request_id=request_id,
+                path=request.url.path,
+                error_code=e.error_code,
+                error_message=e.message
+            )
+            return JSONResponse(
+                status_code=400,
+                content={
+                    "error": {
+                        "type": "ConversationError",
+                        "code": e.error_code,
+                        "message": e.message,
+                        "details": e.details,
+                        "request_id": request_id
+                    }
+                }
+            )
+            
+        except WorkflowError as e:
+            logger.error(
+                "Workflow error",
+                request_id=request_id,
+                path=request.url.path,
+                error_code=e.error_code,
+                error_message=e.message
+            )
+            return JSONResponse(
+                status_code=500,
+                content={
+                    "error": {
+                        "type": "WorkflowError",
+                        "code": e.error_code,
+                        "message": "A workflow execution error occurred. Please try again.",
+                        "request_id": request_id,
+                        "suggested_action": "contact_support" if "critical" in (e.error_code or "") else "retry"
+                    }
+                }
+            )
+            
+        except Exception as e:
+            # Handle LangGraph specific errors
+            error_type = type(e).__name__
+            
+            if "langgraph" in str(e).lower() or "checkpoint" in str(e).lower():
+                logger.error(
+                    "LangGraph system error", 
+                    request_id=request_id,
+                    path=request.url.path,
+                    error=str(e),
+                    error_type=error_type
+                )
+                return JSONResponse(
+                    status_code=503,
+                    content={
+                        "error": {
+                            "type": "WorkflowSystemError", 
+                            "message": "The conversation system is temporarily unavailable. Please try again later.",
+                            "request_id": request_id,
+                            "suggested_action": "retry_later"
+                        }
+                    }
+                )
+            
+            # Re-raise for the main exception handler
+            raise
+
+
+def setup_middleware(app) -> None:
+    """Configure middleware for conversation-enhanced application."""
+    
+    # CORS middleware (essential for client applications)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
@@ -78,6 +181,7 @@ def setup_middleware(app) -> None:
         allow_headers=["*"],
     )
     
-    # Basic middleware for POC
+    # Enhanced middleware stack
     app.add_middleware(RequestIDMiddleware)
     app.add_middleware(SimpleLoggingMiddleware)
+    app.add_middleware(ConversationErrorMiddleware)

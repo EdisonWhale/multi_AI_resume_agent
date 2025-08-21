@@ -74,6 +74,19 @@ class LangGraphSettings(BaseSettings):
     checkpointer: str = Field("postgres", description="Checkpointer backend")
     thread_ttl: int = Field(86400, description="Thread TTL in seconds")
     
+    # PostgresSaver specific settings
+    postgres_table_name: str = Field("checkpoints", description="Checkpoints table name")
+    postgres_saver_schema: str = Field("public", description="Database schema for checkpoints")
+    
+    # Store configuration for cross-session memory
+    store_type: str = Field("postgres", description="Store backend type")
+    store_namespace: str = Field("conversation_memory", description="Store namespace")
+    
+    # Conversation settings
+    max_conversation_turns: int = Field(100, description="Maximum conversation turns")
+    conversation_timeout_minutes: int = Field(60, description="Conversation timeout")
+    enable_conversation_persistence: bool = Field(True, description="Enable conversation persistence")
+    
     model_config = SettingsConfigDict(env_prefix="LANGGRAPH_")
 
 
