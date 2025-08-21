@@ -82,7 +82,7 @@ def check_health():
             else:
                 typer.echo(f"  ❌ Error: {db_health.get('error', 'Unknown')}")
             
-            # TODO: Check other services (Redis, Qdrant, S3)
+            # v1.2: PostgreSQL-only architecture, no external dependencies
             
         except Exception as e:
             logger.error("Health check failed", error=str(e), exc_info=True)
@@ -169,8 +169,8 @@ def show_config():
     typer.echo(f"Log Level: {settings.log_level}")
     typer.echo(f"API Host: {settings.api_host}:{settings.api_port}")
     typer.echo(f"Database URL: {settings.database.url.split('@')[-1]}")  # Hide credentials
-    typer.echo(f"Qdrant URL: {settings.qdrant.url}")
-    typer.echo("Note: Redis and S3 removed for POC")
+    typer.echo("Architecture: PostgreSQL-only (v1.2 compliant)")
+    typer.echo("Note: Qdrant and Redis removed per v1.2 specification")
 
 
 if __name__ == "__main__":

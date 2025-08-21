@@ -24,18 +24,6 @@ class DatabaseSettings(BaseSettings):
 
 
 
-class QdrantSettings(BaseSettings):
-    """Qdrant vector database configuration."""
-    
-    url: str = Field("http://localhost:6333", description="Qdrant server URL")
-    api_key: Optional[str] = Field(None, description="Qdrant API key")
-    collection_name: str = Field("resume_embeddings", description="Default collection name")
-    
-    model_config = SettingsConfigDict(env_prefix="QDRANT_")
-
-
-
-
 class OpenAISettings(BaseSettings):
     """OpenAI API configuration."""
     
@@ -170,9 +158,8 @@ class Settings(BaseSettings):
             return [origin.strip() for origin in v.split(",") if origin.strip()]
         return v
     
-    # Nested settings
+    # Nested settings - PostgreSQL-only architecture (v1.2 compliant)
     database: DatabaseSettings = Field(default_factory=DatabaseSettings)
-    qdrant: QdrantSettings = Field(default_factory=QdrantSettings)
     openai: OpenAISettings = Field(default_factory=OpenAISettings)
     local_llm: LocalLLMSettings = Field(default_factory=LocalLLMSettings)
     langgraph: LangGraphSettings = Field(default_factory=LangGraphSettings)

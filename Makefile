@@ -41,7 +41,7 @@ dev-api-only:
 	@echo "🚀 Starting API-only development environment..."
 	@echo "Make sure your external services are running:"
 	@echo "  - PostgreSQL"
-	@echo "  - Qdrant (optional)"
+	@echo ""
 	@echo ""
 	docker-compose -f docker-compose.api-only.yml up --build
 	@echo "✅ API-only environment ready!"
@@ -126,5 +126,3 @@ logs-api:
 logs-db:
 	docker-compose logs -f postgres
 
-logs-qdrant:
-	docker-compose logs -f qdrant

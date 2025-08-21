@@ -61,36 +61,6 @@ async def get_database():
         ) from e
 
 
-async def get_vector_store():
-    """Get vector store service dependency."""
-    from ..services.vector_store import VectorStoreService
-    
-    try:
-        vector_service = VectorStoreService(
-            qdrant_url=settings.qdrant.url,
-            collection_name=settings.qdrant.collection_name
-        )
-        await vector_service.initialize()
-        return vector_service
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Vector store service unavailable"
-        ) from e
-
-
-async def get_qdrant_client():
-    """Get Qdrant client dependency."""
-    from ..services.vector_store import get_qdrant_client
-    
-    try:
-        return await get_qdrant_client()
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Vector database unavailable"
-        ) from e
-
 
 def get_settings():
     """Get application settings dependency."""

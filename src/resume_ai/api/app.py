@@ -41,12 +41,8 @@ async def initialize_services() -> None:
         await initialize_database()
         logger.info("Database initialized")
         
-        # Initialize vector store
-        from ..services.vector_store import initialize_vector_store
-        await initialize_vector_store()
-        logger.info("Vector store initialized")
-        
         # Initialize conversation system (LangGraph PostgresSaver and Store)
+        # v1.2 compliant: PostgreSQL-only architecture
         from ..core.dependencies import get_postgres_saver, get_conversation_store
         
         # Initialize LangGraph PostgresSaver

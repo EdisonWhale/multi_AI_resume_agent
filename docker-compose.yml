@@ -11,7 +11,6 @@ services:
       - DEBUG=true
       - LOG_LEVEL=INFO
       - DATABASE_URL=postgresql+asyncpg://postgres:password@postgres:5432/resume_ai
-      - QDRANT_URL=http://qdrant:6333
       - OPENAI_API_KEY=${OPENAI_API_KEY:-your-openai-key-here}
       - SECRET_KEY=${SECRET_KEY:-dev-secret-key}
     volumes:
@@ -21,7 +20,6 @@ services:
       - ./data:/app/data
     depends_on:
       - postgres
-      - qdrant
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
@@ -51,26 +49,6 @@ services:
       retries: 5
 
 
-  # Qdrant vector database
-  qdrant:
-    image: qdrant/qdrant:v1.7.3
-    container_name: resume-ai-qdrant
-    ports:
-      - "6333:6333"
-      - "6334:6334"
-    volumes:
-      - qdrant_data:/qdrant/storage
-    environment:
-      QDRANT__SERVICE__HTTP_PORT: 6333
-      QDRANT__SERVICE__GRPC_PORT: 6334
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:6333/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-
-
 
   # Development tools
   adminer:
@@ -83,44 +61,9 @@ services:
     restart: unless-stopped
     profiles: ["tools"]
 
-  # Redis Commander for Redis management
-  redis-commander:
-    image: rediscommander/redis-commander:latest
-    container_name: resume-ai-redis-commander
-    ports:
-      - "8081:8081"
-    environment:
-      REDIS_HOSTS: redis
-      REDIS_HOST: redis
-      REDIS_PORT: 6379
-    depends_on:
-      - redis
-    restart: unless-stopped
-    profiles: ["tools"]
-
-  # Redis service (was missing)
-  redis:
-    image: redis:7-alpine
-    container_name: resume-ai-redis
-    ports:
-      - "6379:6379"
-    volumes:
-      - redis_data:/data
-    restart: unless-stopped
-    command: redis-server --appendonly yes
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
 
 volumes:
   postgres_data:
-    driver: local
-  qdrant_data:
-    driver: local
-  redis_data:
     driver: local
 
 networks:
