@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 from ...core.logging import get_logger
 from ...core.dependencies import (
     get_conversation_service,
-    get_postgres_saver,
+    get_langgraph_checkpointer,
     get_conversation_store
 )
 from ...core.exceptions import ConversationError, ValidationError
@@ -74,7 +74,7 @@ async def get_thread_supervisor() -> ThreadSupervisor:
     global thread_supervisor
     
     if thread_supervisor is None:
-        checkpointer = await get_postgres_saver()
+        checkpointer = await get_langgraph_checkpointer()
         store = await get_conversation_store()
         
         thread_supervisor = ThreadSupervisor(
@@ -223,7 +223,18 @@ async def chat_with_thread(
         await conversation_service.sync_langgraph_state(thread_id, result_state)
         
         # Extract response data from updated state
-        response_messages = result_state.get("assistant_messages", [])
+        all_messages = result_state.get("messages", [])
+        
+        # Get only assistant messages from the recent conversation
+        response_messages = []
+        for msg in all_messages:
+            if msg.get("role") == "assistant":
+                response_messages.append(msg)
+        
+        # Get the most recent assistant message for this response
+        if response_messages:
+            response_messages = response_messages[-1:]  # Only the latest assistant message
+        
         current_stage = result_state.get("current_stage", "initialized")
         waiting_for_user = result_state.get("waiting_for_user", False)
         expected_input = result_state.get("expected_user_input")

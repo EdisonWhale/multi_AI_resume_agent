@@ -43,11 +43,11 @@ async def initialize_services() -> None:
         
         # Initialize conversation system (LangGraph PostgresSaver and Store)
         # v1.2 compliant: PostgreSQL-only architecture
-        from ..core.dependencies import get_postgres_saver, get_conversation_store
+        from ..core.dependencies import get_langgraph_checkpointer, get_conversation_store
         
         # Initialize LangGraph PostgresSaver
         try:
-            postgres_saver = await get_postgres_saver()
+            postgres_saver = await get_langgraph_checkpointer()
             logger.info("LangGraph PostgresSaver initialized")
         except Exception as e:
             logger.warning("Failed to initialize PostgresSaver", error=str(e))

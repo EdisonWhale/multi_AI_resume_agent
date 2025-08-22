@@ -135,8 +135,7 @@ async def get_async_session() -> AsyncGenerator[AsyncSession, None]:
         except Exception:
             await session.rollback()
             raise
-        finally:
-            await session.close()
+        # No need for explicit close() - async with handles it
 
 
 async def initialize_database() -> None:

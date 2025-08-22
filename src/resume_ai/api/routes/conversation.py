@@ -22,7 +22,7 @@ from pydantic import BaseModel, validator
 from ...core.logging import get_logger
 from ...core.dependencies import (
     get_conversation_service,
-    get_postgres_saver,
+    get_langgraph_checkpointer,
     get_conversation_store
 )
 from ...core.exceptions import ConversationError, ValidationError
@@ -37,6 +37,7 @@ from ...schemas.conversation import (
     MessageType,
     create_initial_conversation_state
 )
+from ...models.conversation import ConversationStatus
 from ...workflows.conversation_master import ConversationMaster
 from ...services.conversation import ConversationService
 
@@ -90,7 +91,7 @@ async def get_conversation_master() -> ConversationMaster:
     global conversation_master
     
     if conversation_master is None:
-        checkpointer = await get_postgres_saver()
+        checkpointer = await get_langgraph_checkpointer()
         store = await get_conversation_store()
         
         conversation_master = ConversationMaster(
@@ -743,8 +744,8 @@ async def _start_conversation_workflow(
         # Update conversation status to failed
         try:
             service = ConversationService(
-                checkpointer=await get_postgres_saver(),
-                store=await get_conversation_store(),
+                checkpointer=await get_langgraph_checkpointer(),
+                # store=await get_conversation_store(),  # TODO: Add when Store is available
                 db_session=None  # This is not ideal, but for background task
             )
             await service.update_conversation_status(

@@ -140,7 +140,7 @@ class ConversationService:
                 id=uuid.UUID(actual_uuid),
                 user_id=user_id,
                 langgraph_thread_id=thread_id,  # Store the full thread_id as is
-                status="active"
+                status=ConversationStatus.ACTIVE
                 # Note: initial_state can be stored in conversation_config if needed
             )
             
@@ -160,8 +160,9 @@ class ConversationService:
         """Get conversation thread by ID."""
         
         try:
+            # The thread_id should match langgraph_thread_id directly (already includes any prefixes)
             stmt = select(ConversationThread).where(
-                ConversationThread.langgraph_thread_id == f"conv_{thread_id}"
+                ConversationThread.langgraph_thread_id == thread_id
             ).options(
                 selectinload(ConversationThread.messages),
                 selectinload(ConversationThread.file_attachments)
@@ -212,7 +213,7 @@ class ConversationService:
         
         try:
             stmt = update(ConversationThread).where(
-                ConversationThread.langgraph_thread_id == f"conv_{thread_id}"
+                ConversationThread.langgraph_thread_id == thread_id
             ).values(
                 status=status,
                 last_activity_at=datetime.utcnow(),
@@ -245,7 +246,7 @@ class ConversationService:
         
         try:
             stmt = update(ConversationThread).where(
-                ConversationThread.langgraph_thread_id == f"conv_{thread_id}"
+                ConversationThread.langgraph_thread_id == thread_id
             ).values(
                 progress_percentage=progress_percentage,
                 current_stage=current_stage,

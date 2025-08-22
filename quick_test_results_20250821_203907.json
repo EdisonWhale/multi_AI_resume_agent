@@ -4,44 +4,44 @@
     "passed": 3,
     "failed": 3,
     "success_rate": 50.0,
-    "duration_seconds": 2.150599241256714
+    "duration_seconds": 3.1432840824127197
   },
   "tests": [
     {
       "name": "Health Check",
       "passed": true,
       "details": "Version: 1.2.0",
-      "timestamp": "2025-08-21T18:47:31.188171"
+      "timestamp": "2025-08-21T20:39:04.202732"
     },
     {
       "name": "Create Thread",
       "passed": true,
-      "details": "Thread ID: thread_06371df0-718b-49b4-b086-17c7b55d6614",
-      "timestamp": "2025-08-21T18:47:31.241398"
+      "details": "Thread ID: thread_6c308cfc-ab89-48e9-9d69-1afc1863f36b",
+      "timestamp": "2025-08-21T20:39:04.242170"
     },
     {
       "name": "Thread Chat",
       "passed": false,
       "details": "HTTP 500: {\"error\":{\"type\":\"DatabaseError\",\"code\":\"DB_SESSION_ERROR\",\"message\":\"Failed to create database sess",
-      "timestamp": "2025-08-21T18:47:33.274103"
+      "timestamp": "2025-08-21T20:39:06.268734"
     },
     {
       "name": "Start Conversation",
       "passed": true,
-      "details": "Conversation ID: 42a7ab0a-8295-44b6-93e6-ac350be684fb",
-      "timestamp": "2025-08-21T18:47:33.309134"
+      "details": "Conversation ID: 02cdb0d6-8af8-4d38-ab24-af8d1511ad71",
+      "timestamp": "2025-08-21T20:39:07.332552"
     },
     {
       "name": "Conversation Message",
       "passed": false,
       "details": "HTTP 500: {\"error\":{\"type\":\"DatabaseError\",\"code\":\"DB_SESSION_ERROR\",\"message\":\"Failed to create database sess",
-      "timestamp": "2025-08-21T18:47:33.322117"
+      "timestamp": "2025-08-21T20:39:07.337026"
     },
     {
       "name": "File Upload",
       "passed": false,
       "details": "HTTP 500: {\"error\":{\"type\":\"DatabaseError\",\"code\":\"DB_SESSION_ERROR\",\"message\":\"Failed to create database sess",
-      "timestamp": "2025-08-21T18:47:33.333676"
+      "timestamp": "2025-08-21T20:39:07.343098"
     }
   ]
 }
