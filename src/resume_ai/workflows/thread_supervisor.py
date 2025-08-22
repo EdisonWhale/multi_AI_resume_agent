@@ -85,8 +85,6 @@ class SimplifiedThreadSupervisor:
                     response = "抱歉，AI服务暂时不可用。"
                 else:
                     try:
-                        client = AsyncOpenAI(api_key=api_key)
-                        
                         # 准备消息历史
                         openai_messages = []
                         for msg in messages[-5:]:  # 只取最近5条消息

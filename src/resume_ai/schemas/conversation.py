@@ -143,6 +143,11 @@ class ConversationState(TypedDict, total=False):
     previous_node: Optional[str]
     can_go_back: bool
     
+    # Loop prevention and iteration tracking
+    supervisor_iterations: int
+    node_visit_count: Dict[str, int]
+    max_iterations_per_node: int
+    
     # Error handling and recovery
     error_messages: List[str]
     recovery_actions: List[str]
@@ -321,6 +326,11 @@ def create_initial_conversation_state(
         next_node=None,
         previous_node=None,
         can_go_back=False,
+        
+        # Loop prevention
+        supervisor_iterations=0,
+        node_visit_count={},
+        max_iterations_per_node=5,
         
         # Error handling
         error_messages=[],

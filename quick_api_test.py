@@ -239,9 +239,9 @@ class QuickTester:
             return False
     
     async def test_file_upload(self):
-        """测试文件上传"""
-        if not hasattr(self, 'conversation_id'):
-            self.test_result("File Upload", False, "No conversation ID available")
+        """测试文件上传 - 使用threads系统"""
+        if not hasattr(self, 'thread_id'):
+            self.test_result("File Upload", False, "No thread ID available")
             return False
         
         info("测试文件上传功能...")
@@ -275,21 +275,33 @@ Skills:
                 "message": "Here is my resume for analysis"
             }
             
+            # 转换为bytes并计算大小
+            content_bytes = resume_content.encode('utf-8')
+            
             response = await self.client.post(
-                f"{API_V1_PREFIX}/conversation/{self.conversation_id}/upload",
-                files=files,
-                data=data
+                f"{API_V1_PREFIX}/threads/{self.thread_id}/chat",
+                json={
+                    "message": data["message"],
+                    "attachments": [
+                        {
+                            "filename": "test_resume.txt",
+                            "content_type": "text/plain",
+                            "size_bytes": len(content_bytes),
+                            "content": content_bytes.decode('utf-8'),  # 直接使用文本内容
+                            "metadata": {"type": "resume", "format": "text"}
+                        }
+                    ]
+                }
             )
             
             if response.status_code == 200:
                 result = response.json()
-                assistant_messages = result.get("assistant_messages", [])
-                files_processed = result.get("files_processed", [])
-                passed = len(assistant_messages) > 0 or len(files_processed) > 0
-                details = f"Messages: {len(assistant_messages)}, Files: {len(files_processed)}"
+                messages = result.get("messages", [])
+                passed = len(messages) > 0
+                details = f"Messages: {len(messages)}, Attachments: 1"
                 
-                if assistant_messages:
-                    info(f"文件分析回复: {str(assistant_messages[0])[:100]}...")
+                if messages:
+                    info(f"文件分析回复: {str(messages[0])[:100]}...")
                     
             else:
                 passed = False
@@ -311,12 +323,10 @@ Skills:
         
         start_time = time.time()
         
-        # 运行核心测试
+        # 运行核心测试 - 统一使用threads架构
         await self.test_basic_health()
         await self.test_create_thread() 
         await self.test_thread_chat()
-        await self.test_conversation_start()
-        await self.test_conversation_message()
         await self.test_file_upload()
         
         # 计算结果

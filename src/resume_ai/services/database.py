@@ -201,7 +201,7 @@ async def check_database_health() -> dict:
             "checked_in": pool.checkedin(),
             "checked_out": pool.checkedout(),
             "overflow": pool.overflow(),
-            "invalid": pool.invalid(),
+            # "invalid": pool.invalid(),  # AsyncAdaptedQueuePool doesn't have invalid() method
         }
         
         return {

@@ -103,9 +103,10 @@ class ConversationService:
             self.db_session.add(conversation_thread)
             await self.db_session.commit()
             
-            logger.info(f"Created conversation thread {thread_id} for user {request.user_id}")
+            logger.info(f"Created conversation thread {langgraph_thread_id} for user {request.user_id}")
             
-            return thread_id, conversation_thread
+            # Return the langgraph_thread_id which is what's actually stored in DB
+            return langgraph_thread_id, conversation_thread
             
         except Exception as e:
             await self.db_session.rollback()
