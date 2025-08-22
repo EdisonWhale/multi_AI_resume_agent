@@ -1,432 +1,345 @@
 # Resume AI - AI-Powered Resume Optimization Platform
 
-An intelligent resume optimization platform that uses LangGraph v0.6 multi-agent orchestration to transform resumes for ATS (Applicant Tracking System) compatibility and job matching. The system features a simplified, thread-based architecture with PostgreSQL-only persistence and human-in-the-loop validation.
+An intelligent resume optimization platform with multi-agent architecture for ATS (Applicant Tracking System) optimization and job matching. The system features a simplified architecture with FastAPI and specialized agents for resume analysis and enhancement.
 
-## 🚀 Features
+## 🚀 Current Features
 
-- **v1.2 Architecture**: LangGraph v0.6 Supervisor + Workers pattern with PostgreSQL-only persistence
-- **Thread-based Dialogues**: Single dialogue entry point with stateful multi-round interactions
-- **Specialized Workers**: BulletPolisher, ATS Matcher, and Document Parser agents with intelligent routing
-- **ATS Optimization**: Keyword density analysis, structure assessment, and quantification scoring
-- **Document Processing**: Support for PDF, DOCX, TXT with extensible parsing framework
-- **Human-in-the-Loop**: Interactive approval workflow with interrupt/resume capabilities
-- **PostgreSQL Persistence**: LangGraph PostgresSaver + PostgresStore for thread state and memory
-- **JSON Resume Standard**: Uses JSON Resume format for structured data representation
-- **Observability**: Structured logging and error tracking with OpenAI integration
+- **FastAPI Architecture**: Modern async web framework with automatic OpenAPI documentation
+- **Multi-Agent System**: Specialized agents for different aspects of resume processing
+- **Document Processing**: Support for PDF, DOCX, TXT with text extraction
+- **ATS Analysis**: Keyword matching, structure assessment, and gap identification  
+- **Resume Enhancement**: Bullet point optimization and quantification
+- **JSON Resume Standard**: Structured data representation following JSON Resume schema
+- **PostgreSQL Database**: Robust data persistence with SQLAlchemy ORM
+- **Docker Support**: Complete containerized development environment
+- **Observability**: Structured logging and comprehensive error handling
 
-## 🏗️ v1.2 Architecture
+## 🏗️ Architecture
 
 ```
-[Client] → [/threads/{id}/chat] → [ThreadSupervisor] → [Specialized Workers] → [PostgreSQL]
+[Client] → [FastAPI] → [Agents] → [PostgreSQL]
 ```
 
-### Core Flow
+### Current Implementation
 ```
-User Message → Intent Analysis → Command Routing → Worker Execution → Thread Update → Response
+API Request → Route Handler → Agent Selection → LLM Processing → Structured Response
                                    |
                     ┌──────────────┼──────────────┐
                     v              v              v
-           [BulletPolisher]  [ATS Matcher]  [JD Parser]
-           (Resume optimization) (Job matching)  (Content extraction)
+              [Parsing Agent]  [ATS Agent]  [HR Agent]
+             (Content extract) (Job match)  (Review analysis)
                     |              |              |
                     v              v              v
-              [Polish Results] [ATS Score]  [Structured Data]
-                    |              |              |
-                    └──────────────┼──────────────┘
-                                   v
-                          [Human Approval] → [Apply Changes]
+              [Structured Data] [ATS Score] [Assessment]
 ```
 
-### Core Workers (v1.2)
+### Current Agents
 
-- **BulletPolisher**: Core resume optimization with impact quantification and keyword integration
-- **ATS Matcher**: Job description alignment scoring with keyword overlap analysis
-- **Document Parser**: Resume/JD content extraction with structured output
-- **ThreadSupervisor**: LangGraph v0.6 orchestrator with Command routing and HITL support
+- **Parsing Agent**: Document content extraction and structure analysis
+- **ATS Agent**: Job description matching with keyword analysis and scoring
+- **HR Agent**: Resume analysis from HR perspective with strengths/concerns
+- **Rewrite Agent**: Resume optimization with bullet point enhancement
+- **Fact-check Agent**: Validation of claims and consistency checking
 
-### Tech Stack (v1.2)
+### Tech Stack
 
-- **API**: FastAPI with async support, automatic OpenAPI documentation
-- **Orchestration**: LangGraph v0.6 with Supervisor + Workers pattern
-- **Database**: PostgreSQL-only with PostgresSaver (checkpointing) + PostgresStore (memory)
-- **LLM**: OpenAI GPT models with graceful fallback for missing dependencies
-- **Processing**: Simplified document parsing with extensible agent framework
-- **Observability**: Structured logging with error handling and cost tracking
+- **API**: FastAPI with async support, automatic OpenAPI documentation  
+- **Database**: PostgreSQL with SQLAlchemy ORM and async support
+- **LLM**: OpenAI GPT models with structured output and error handling
+- **Processing**: Document parsing with unstructured library and PyMuPDF
+- **Observability**: Structured logging with request tracing
 
 ## 🛠️ Quick Start
 
 ### Prerequisites
 
-- **Docker & Docker Compose**: Version 3.8+ required
-- **OpenAI API Key**: For LLM agents (required for full functionality)
+- **Docker & Docker Compose**: For containerized development
 - **Python 3.11+**: If running without Docker
-- **Git**: For version control
+- **OpenAI API Key**: For full AI functionality (optional for testing)
 
-### Development Setup
+### Quick Setup with Docker
 
-1. **Clone and setup**:
+1. **Clone and configure**:
    ```bash
    git clone <repository>
-   cd resume-ai
-   chmod +x scripts/dev-setup.sh
-   make setup
-   ```
-
-2. **Configure environment**:
-   ```bash
-   # Copy example environment file
-   cp .env.example .env
+   cd Resume
    
-   # Edit .env with your settings (minimum required):
-   # OPENAI_API_KEY=your-openai-api-key-here
-   # DATABASE_URL=postgresql+asyncpg://postgres:password@localhost:5432/resume_ai
+   # Copy environment template
+   cp .env.example .env
+   # Edit .env and add your OPENAI_API_KEY (optional for testing)
    ```
 
-3. **Start development environment**:
+2. **Start services**:
    ```bash
-   # This will build images, start PostgreSQL, and run migrations
-   make dev
+   # Start PostgreSQL and API containers
+   docker-compose up -d
+   
+   # Check service health
+   curl http://localhost:8000/health
    ```
 
-4. **Access services**:
+3. **Access services**:
    - **API**: http://localhost:8000
    - **API Documentation**: http://localhost:8000/docs
-   - **Database Admin (Adminer)**: http://localhost:8080 (user: postgres, password: password, server: postgres, database: resume_ai)
-
-### Manual Setup
-
-If you prefer step-by-step manual setup:
-
-```bash
-# 1. Start PostgreSQL and API
-docker-compose up -d
-
-# 2. Wait for services to be ready (check health)
-docker-compose ps
-
-# 3. Run database migrations
-docker-compose exec api python -m resume_ai.cli migrate
-
-# 4. Test v1.2 functionality
-python test_v12_workflow.py
-
-# 5. View logs
-docker-compose logs -f api
-```
+   - **Database Admin**: http://localhost:8080 (user: postgres, password: password)
 
 ### Local Development (without Docker)
 
 ```bash
-# 1. Install Python 3.11+
-# 2. Create virtual environment
+# 1. Setup environment
 python -m venv venv
 source venv/bin/activate  # On Windows: venv\Scripts\activate
 
-# 3. Install dependencies
+# 2. Install dependencies
 pip install -e ".[dev]"
 
-# 4. Set up PostgreSQL (required)
+# 3. Set up PostgreSQL database
 # You'll need a running PostgreSQL instance
+# Update DATABASE_URL in .env
 
-# 5. Configure environment
-cp .env.example .env
-# Edit DATABASE_URL and OPENAI_API_KEY in .env
-
-# 6. Run migrations
-python -m resume_ai.cli migrate
-
-# 7. Start the application
-python -m resume_ai.main
+# 4. Start the application
+python start.py
+# or
+uvicorn src.resume_ai.api.app:app --reload
 ```
 
-## 📋 v1.2 Usage
+### Using the Quick Start Script
 
-### Thread-based API
+The project includes a convenient start script:
 
-The v1.2 API uses a thread-based approach with stateful thread management:
+```bash
+# Basic start (checks requirements and starts server)
+python start.py
+
+# Development mode with auto-reload
+python start.py --dev
+
+# Custom port
+python start.py --port 8080
+
+# Check requirements only
+python start.py --check-only
+```
+
+## 📋 Usage
+
+### API Endpoints
 
 #### Core Endpoints
 - `GET /health` - Health check endpoint
-- `GET /docs` - Interactive API documentation (Swagger UI)
+- `GET /docs` - Interactive API documentation (Swagger UI)  
 - `GET /redoc` - Alternative API documentation
 
-#### Thread Management (v1.2)
-- `POST /threads/` - Create new thread for dialogue
-- `POST /threads/{id}/chat` - Send message to thread (main entry point)
-- `GET /threads/{id}` - Get thread status and history
-- `POST /threads/{id}/confirm` - Confirm HITL actions
-- `POST /threads/{id}/export` - Export final resume
-- `DELETE /threads/{id}` - Delete thread and data
+#### Current API Routes
+- **Thread Management**: `/threads/` - Thread-based dialogue system (in development)
+- **File Upload**: `/upload/` - Document upload and processing
+- **Resume Management**: `/resume/` - Resume CRUD operations
+- **Workflow**: `/workflow/` - Processing workflow management
 
-### Example Usage
+### Testing the Demo
 
-#### 1. Create Thread
+The project includes a comprehensive demo system:
+
 ```bash
-curl -X POST http://localhost:8000/threads/ \
-  -H "Content-Type: application/json" \
-  -d '{
-    "user_id": "user123",
-    "job_description": "Senior Python Developer with FastAPI experience",
-    "user_preferences": {"tone": "professional"}
-  }'
+# Run the demo (simulated functionality)
+python demo.py
+
+# Interactive demo mode  
+python demo.py --interactive
+
+# Performance benchmark
+python demo.py --benchmark
 ```
 
-#### 2. Chat with AI
+### Example API Usage
+
+#### Health Check
 ```bash
-curl -X POST http://localhost:8000/threads/{thread_id}/chat \
-  -H "Content-Type: application/json" \
-  -d '{
-    "message": "Please optimize my resume bullets for better impact"
-  }'
+curl http://localhost:8000/health
 ```
 
-#### 3. Get Thread Status
+#### API Documentation
+Visit http://localhost:8000/docs for interactive Swagger documentation
+
+## 🧪 Testing
+
+### Test Scripts
+
+The project includes several test scripts to validate functionality:
+
 ```bash
-curl http://localhost:8000/threads/{thread_id}
-```
+# Test end-to-end workflow
+python src/resume_ai/tests/test_end_to_end.py
 
-### CLI Commands
-
-```bash
-# Database management
-python -m resume_ai.cli migrate
-python -m resume_ai.cli create-migration "description"
-
-# Health checks
-python -m resume_ai.cli check-health
-
-# Show configuration
-python -m resume_ai.cli show-config
-
-# Test v1.2 components
-python test_v12_workflow.py
+# Test OpenAI integration
+python src/resume_ai/tests/test_openai_integration.py
 ```
 
 ## 🔧 Development
 
-### Code Quality
-
-```bash
-# Run tests
-make test
-
-# Lint code
-make lint
-
-# Format code
-make format
-
-# Run all checks
-make check
-```
-
-### Database Operations
-
-```bash
-# Create migration
-make migration
-
-# Run migrations
-make migrate
-
-# Rollback migration
-make rollback
-```
-
 ### Docker Commands
 
 ```bash
-# Build images
-make build
+# Start all services
+docker-compose up -d
 
-# View logs
-make logs
+# View service logs  
+docker-compose logs -f api
 
-# Open shell
-make shell
+# Access API container shell
+docker-compose exec api bash
 
-# Restart API
-make restart-api
+# Stop services
+docker-compose down
+
+# Rebuild images
+docker-compose build --no-cache
 ```
 
-## 📊 Monitoring
+### Code Quality Tools
 
-### Health Endpoints
-
-- `GET /health` - Basic health check
-- `GET /threads/{id}` - Thread status and progress
-
-### Observability (v1.2)
-
-- **Structured Logging**: JSON logs with thread context
-- **Error Tracking**: Comprehensive exception handling
-- **LLM Integration**: Token usage and cost tracking
-- **Thread Analytics**: Dialogue flow and completion rates
-
-### Key Metrics
-
-- Thread completion rates
-- Worker execution success rates
-- ATS score improvements
-- Response times and error rates
-- OpenAI token usage and costs
-
-## 🚀 Production Deployment
-
-### Production Setup
+The project includes comprehensive tooling defined in `pyproject.toml`:
 
 ```bash
-# Deploy with production configuration
-make prod
+# Code formatting
+black src/
+
+# Import sorting  
+isort src/
+
+# Type checking
+mypy src/
+
+# Linting
+flake8 src/
+
+# Security scanning
+bandit -r src/
 ```
+
+## 📊 Project Status
+
+### Current Implementation Status
+
+✅ **Completed Components:**
+- FastAPI application with health endpoints
+- PostgreSQL database integration with SQLAlchemy
+- Multi-agent architecture with specialized agents
+- Document processing pipeline (PDF, DOCX, TXT)
+- Thread-based API structure (partial implementation)
+- Docker development environment
+- Comprehensive configuration management
+- Demo system with simulated workflows
+
+🚧 **In Development:**
+- Thread supervisor implementation
+- LangGraph integration
+- Full agent orchestration
+- Database models completion
+- Frontend interface
+
+⏳ **Planned Features:**
+- Authentication system
+- Advanced ATS scoring
+- Real-time processing
+- Export functionality
+- Production deployment
+
+## ⚙️ Configuration
 
 ### Environment Variables
 
-Key production variables:
+Key configuration options available in `.env`:
 
 ```bash
-# Core settings
-DEBUG=false
-LOG_LEVEL=INFO
-SECRET_KEY=your-secret-key
-
-# Database (Required)
-DATABASE_URL=postgresql+asyncpg://user:pass@host:5432/dbname
-
-# LangGraph (Required for v1.2)
-LANGGRAPH_CHECKPOINTER=postgres
-LANGGRAPH_STORE_TYPE=postgres
-
-# OpenAI (Required for full functionality)
-OPENAI_API_KEY=your-openai-key
-OPENAI_MODEL=gpt-4o
-
-# Optional observability
-LANGFUSE_SECRET_KEY=your-langfuse-key
-SENTRY_DSN=your-sentry-dsn
-```
-
-## 🧪 Testing
-
-### v1.2 Test Framework
-
-```bash
-# Test v1.2 core components
-python test_v12_simple.py
-
-# Test full workflow (requires OpenAI key)
-python test_v12_workflow.py
-
-# Test integration
-python test_v12_integration.py
-
-# Run unit tests
-make test
-```
-
-### Test Structure
-
-```
-tests/
-├── unit/           # Unit tests
-├── integration/    # Integration tests  
-├── e2e/           # End-to-end tests
-└── fixtures/      # Test data
-
-# v1.2 specific tests
-test_v12_simple.py      # Basic component tests
-test_v12_workflow.py    # Full workflow tests
-test_v12_integration.py # Integration tests
-```
-
-## 📝 Configuration
-
-### Environment Files
-
-- `.env.example` - v1.2 template with PostgreSQL-only configuration
-- `.env` - Local development settings
-- `docker-compose.override.yml` - Development overrides
-
-### Key v1.2 Settings
-
-```bash
-# Core application
-APP_NAME="Resume AI"
+# Core Application
 DEBUG=true
 LOG_LEVEL=INFO
+SECRET_KEY=dev-secret-key-change-in-production
 
 # Database (Required)
-DATABASE_URL="postgresql+asyncpg://postgres:password@localhost:5432/resume_ai"
+DATABASE_URL=postgresql+asyncpg://postgres:password@localhost:5432/resume_ai
 
-# LangGraph v0.6 (Required)
-LANGGRAPH_CHECKPOINTER="postgres"
-LANGGRAPH_STORE_TYPE="postgres"
+# OpenAI (Optional for testing)
+OPENAI_API_KEY=your-openai-api-key-here
+OPENAI_MODEL=gpt-4o
 
-# OpenAI (Required for full functionality)
-OPENAI_API_KEY="your-openai-api-key"
-OPENAI_MODEL="gpt-4o"
-
-# Processing limits
+# Processing Limits
 MAX_FILE_SIZE_MB=10
-PROCESSING_SUPPORTED_FILE_TYPES="pdf,docx,txt"
+PROCESSING_SUPPORTED_FILE_TYPES=pdf,docx,txt
+
+# Thread System (In Development)
+LANGGRAPH_CHECKPOINTER=postgres
+LANGGRAPH_STORE_TYPE=postgres
 ```
 
-## 🔒 Security
+## 📁 Project Structure
 
-### Data Protection
-
-- PII detection and masking capabilities
-- Secure PostgreSQL storage with encryption
-- Audit logging for all thread operations
-
-### API Security
-
-- CORS configuration
-- Security headers
-- Input validation and sanitization
-- SQL injection prevention
-
-### Thread Security
-
-- Thread isolation per user
-- Secure state management
-- Data retention policies
+```
+Resume/
+├── src/
+│   └── resume_ai/
+│       ├── agents/          # AI agents (parsing, ATS, HR, rewrite, factcheck)
+│       ├── api/             # FastAPI routes and application
+│       ├── core/            # Core utilities (config, logging, exceptions)
+│       ├── models/          # Database models
+│       ├── schemas/         # Pydantic schemas  
+│       ├── services/        # Business logic services
+│       ├── workflows/       # LangGraph workflows (in development)
+│       └── tests/           # Test files
+├── docker-compose.yml       # Container orchestration
+├── pyproject.toml          # Project configuration and dependencies
+├── start.py                # Quick start script
+├── demo.py                 # Demonstration script
+└── .env.example            # Environment template
+```
 
 ## 🤝 Contributing
 
 1. Fork the repository
-2. Create a feature branch
-3. Install pre-commit hooks: `make install-hooks`
-4. Test v1.2 components: `python test_v12_workflow.py`
-5. Ensure all checks pass: `make check`
-6. Submit a pull request
+2. Create a feature branch (`git checkout -b feature/amazing-feature`)
+3. Make your changes and test thoroughly
+4. Run code quality checks:
+   ```bash
+   black src/
+   isort src/ 
+   flake8 src/
+   mypy src/
+   ```
+5. Commit with a descriptive message
+6. Push to your branch and create a Pull Request
 
-### Code Standards
+### Development Guidelines
 
-- Python 3.11+
-- Black code formatting
-- Type hints required
-- v1.2 architecture compliance
-- Conventional commits
+- Follow PEP 8 style guidelines
+- Add type hints for all functions
+- Write comprehensive tests for new features  
+- Update documentation as needed
+- Ensure Docker environment works correctly
 
 ## 📄 License
 
 MIT License - see LICENSE file for details.
 
-## 🆘 Support
+## 🆘 Support & Getting Help
 
-- Documentation: See `/docs` directory and `docs/v12_usage_guide.md`
-- Issues: GitHub Issues
-- v1.2 Testing: Run `python test_v12_workflow.py` for validation
+- **GitHub Issues**: For bug reports and feature requests
+- **API Documentation**: http://localhost:8000/docs when running locally
+- **Demo Script**: Run `python demo.py` to see simulated functionality
+- **Start Script**: Use `python start.py --help` for setup assistance
 
-## 🔄 v1.2 Roadmap
+## 🛣️ Roadmap
 
-- [x] PostgreSQL-only architecture
-- [x] LangGraph v0.6 Supervisor + Workers
-- [x] Thread-based dialogues
-- [x] Core workers (BulletPolisher, ATS, Parser)
-- [ ] Enhanced ATS scoring with embeddings
-- [ ] Frontend interface for thread management
+### Current Priority
+- [ ] Complete LangGraph thread supervisor implementation  
+- [ ] Finish database models and migrations
+- [ ] Implement full agent orchestration
+- [ ] Add comprehensive error handling
+
+### Future Enhancements
+- [ ] Frontend web interface
 - [ ] Authentication and user management
-- [ ] Advanced document processing
+- [ ] Advanced ATS scoring with semantic analysis
+- [ ] Real-time processing with WebSocket support
+- [ ] Export to multiple formats (PDF, DOCX)
 - [ ] Multi-language support
