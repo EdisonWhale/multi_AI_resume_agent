@@ -8,7 +8,7 @@ from datetime import datetime
 
 from ...core.logging import get_logger
 from ...core.exceptions import AgentError
-from ...schemas.workflow import AgentType
+from ...schemas.agents import AgentType
 from ...schemas.agents import (
     RewriteSuggestion,
     RewriteVariant,

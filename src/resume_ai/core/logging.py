@@ -120,16 +120,4 @@ def log_llm_call(
     )
 
 
-def log_workflow_event(
-    logger: structlog.stdlib.BoundLogger,
-    event_type: str,
-    workflow_id: str,
-    **kwargs: Any
-) -> None:
-    """Log workflow state change events."""
-    logger.info(
-        "Workflow event",
-        event_type=event_type,
-        workflow_id=workflow_id,
-        **kwargs
-    )
+# Removed log_workflow_event function - no longer needed after workflow system removal

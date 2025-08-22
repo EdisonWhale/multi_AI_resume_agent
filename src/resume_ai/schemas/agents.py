@@ -7,6 +7,15 @@ from enum import Enum
 from pydantic import BaseModel, Field
 
 
+class AgentType(str, Enum):
+    """Types of agents available in the system."""
+    PARSING = "parsing"
+    ATS = "ats" 
+    HR = "hr"
+    REWRITE = "rewrite"
+    FACTCHECK = "factcheck"
+
+
 class FileType(str, Enum):
     """Supported file types for parsing."""
     PDF = "pdf"

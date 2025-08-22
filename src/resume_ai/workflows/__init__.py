@@ -1,7 +1,7 @@
 """LangGraph workflows for Resume AI."""
 
-from .master import MasterWorkflow
+from .thread_supervisor import ThreadSupervisor
 
 __all__ = [
-    "MasterWorkflow",
+    "ThreadSupervisor",
 ]

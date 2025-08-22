@@ -10,7 +10,7 @@ from pydantic import BaseModel
 from ...core.logging import get_logger
 from ...core.exceptions import AgentError, ValidationError
 from ...services.llm import OpenAIService, create_agent_llm
-from ...schemas.workflow import AgentType
+from ...schemas.agents import AgentType
 
 logger = get_logger(__name__)
 

@@ -1,7 +1,7 @@
 """Pydantic schemas for Resume AI agents."""
 
-from .workflow import WorkflowState, AgentMessage, WorkflowConfig
 from .agents import (
+    AgentType,
     ParsingResult,
     ATSReport,
     HRReview,
@@ -11,12 +11,8 @@ from .agents import (
 from .resume import JSONResume, ResumeSection, WorkExperience, Education, Skill
 
 __all__ = [
-    # Workflow
-    "WorkflowState",
-    "AgentMessage", 
-    "WorkflowConfig",
-    
-    # Agent outputs
+    # Agent types and outputs
+    "AgentType",
     "ParsingResult",
     "ATSReport",
     "HRReview", 

@@ -110,24 +110,12 @@ async def get_resume(
 
 
 
-@router.delete("/{resume_id}")
-async def delete_resume(
-    resume_id: str
-):
-    """Delete a resume."""
-    logger.info("Resume deletion requested", resume_id=resume_id)
-    
-    try:
-        # TODO: Verify ownership
-        # TODO: Cancel any running workflows
-        
-        logger.info("Resume deleted successfully", resume_id=resume_id)
-        
-        return {"message": "Resume deleted successfully", "resume_id": resume_id}
-        
-    except Exception as e:
-        logger.error("Failed to delete resume", resume_id=resume_id, error=str(e))
-        raise ResourceNotFoundError(
-            message="Resume not found",
-            error_code="RESUME_NOT_FOUND"
-        ) from e
+# TODO: Implement resume deletion endpoint
+# @router.delete("/{resume_id}")
+# async def delete_resume(resume_id: str):
+#     """Delete a resume."""
+#     # TODO: Implement actual deletion logic
+#     # - Verify ownership
+#     # - Cancel any running workflows
+#     # - Remove from database
+#     pass

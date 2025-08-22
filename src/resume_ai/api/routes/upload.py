@@ -100,13 +100,12 @@ async def upload_resume(
         
         # POC: Process file directly in memory without persistent storage
         
-        # TODO: Start parsing workflow if auto_process is True
+        # Note: Auto-processing moved to Thread-based system via /threads/{id}/chat
         resume_version_id = None
         processing_started = False
         
         if auto_process:
-            # TODO: Trigger parsing agent
-            # resume_version_id = await start_parsing_workflow(file_id, current_user["id"])
+            # Note: Users should upload files via Thread system for automatic processing
             processing_started = True
             logger.info("Automatic processing started", file_id=file_id)
         
@@ -189,16 +188,12 @@ async def upload_job_description(
         ) from e
 
 
-@router.delete("/{file_id}")
-async def delete_file(
-    file_id: str
-):
-    """Delete an uploaded file."""
-    logger.info("File deletion requested", file_id=file_id, user_id="demo_user")
-    
-    # TODO: Implement file deletion
-    # - Remove from S3/MinIO
-    # - Remove database records
-    # - Cancel any running workflows
-    
-    return {"message": "File deleted successfully", "file_id": file_id}
+# TODO: Implement file deletion endpoint
+# @router.delete("/{file_id}")
+# async def delete_file(file_id: str):
+#     """Delete an uploaded file."""
+#     # TODO: Implement actual deletion logic
+#     # - Remove from S3/MinIO
+#     # - Remove database records
+#     # - Cancel any running workflows
+#     pass
