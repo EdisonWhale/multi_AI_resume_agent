@@ -68,47 +68,48 @@ def get_settings():
 
 
 async def get_langgraph_checkpointer():
-    """Get LangGraph checkpointer dependency - Fixed Version."""
+    """Get LangGraph checkpointer dependency - PostgresSaver for persistence."""
     
     try:
-        # For now, use MemorySaver to ensure stability
-        # This addresses the async context manager issues with PostgresSaver
-        from langgraph.checkpoint.memory import MemorySaver
-        saver = MemorySaver()
-        print("✅ Using memory checkpointer (stable, no persistence between restarts)")
+        from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+        
+        # Use the async URL directly for AsyncPostgresSaver
+        async_url = settings.database.url
+        
+        # Convert to postgres:// scheme if needed (AsyncPostgresSaver supports postgresql://)
+        if "postgresql+asyncpg://" in async_url:
+            # AsyncPostgresSaver can handle postgresql:// URLs
+            async_url = async_url.replace("postgresql+asyncpg://", "postgresql://")
+        
+        # Create a fresh AsyncPostgresSaver instance each time
+        # This avoids connection lifecycle issues with FastAPI dependency injection
+        saver = AsyncPostgresSaver.from_conn_string(async_url)
+        
+        print("✅ Using PostgreSQL checkpointer (persistent across restarts)")
         return saver
         
     except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"LangGraph checkpointer unavailable: {str(e)}"
-        ) from e
+        # Fallback to MemorySaver if PostgreSQL is unavailable
+        try:
+            from langgraph.checkpoint.memory import MemorySaver
+            saver = MemorySaver()
+            print("⚠️ PostgreSQL unavailable, using memory checkpointer (no persistence)")
+            return saver
+        except Exception as fallback_e:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=f"LangGraph checkpointer unavailable: {str(e)}, fallback failed: {str(fallback_e)}"
+            ) from e
 
 
-async def get_conversation_store():
-    """Get LangGraph Store dependency for cross-session memory."""
-    # For now, return None since Store is optional
-    return None
+# get_conversation_store removed - Thread API uses PostgresSaver only
+# async def get_conversation_store():
+#     """Get LangGraph Store dependency for cross-session memory - DEPRECATED."""
+#     return None
 
 
-async def get_conversation_service(
-    db_session: AsyncSession = Depends(get_database_session),
-    checkpointer = Depends(get_langgraph_checkpointer),
-    # conversation_store = Depends(get_conversation_store)  # TODO: Add when Store is available
-):
-    """Get conversation service dependency."""
-    from ..services.conversation import ConversationService
-    
-    try:
-        service = ConversationService(
-            checkpointer=checkpointer,
-            # store=conversation_store,  # TODO: Add when Store is available
-            db_session=db_session
-        )
-        
-        return service
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Conversation service unavailable"
-        ) from e
+# ConversationService removed - Thread API now uses ThreadManager directly
+# async def get_conversation_service(...):
+#     """Get conversation service dependency - DEPRECATED."""
+#     # This service has been removed in favor of ThreadManager
+#     pass

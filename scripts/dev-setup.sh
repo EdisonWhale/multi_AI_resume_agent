@@ -34,9 +34,9 @@ sleep 30
 echo "🔍 Checking service health..."
 docker-compose ps
 
-# Run database migrations
-echo "📊 Running database migrations..."
-docker-compose exec api python -m resume_ai.cli migrate
+# Initialize database
+echo "📊 Initializing database with auto-created tables..."
+docker-compose exec api python -m resume_ai.cli init-db
 
 # Test v1.2 functionality
 echo "🧪 Testing v1.2 components..."

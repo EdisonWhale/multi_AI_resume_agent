@@ -1,11 +1,11 @@
 # Resume AI - AI-Powered Resume Optimization Platform
 
-An intelligent resume optimization platform that uses LangGraph v0.6 multi-agent orchestration to transform resumes for ATS (Applicant Tracking System) compatibility and job matching. The system features a simplified, conversation-driven architecture with PostgreSQL-only persistence and human-in-the-loop validation.
+An intelligent resume optimization platform that uses LangGraph v0.6 multi-agent orchestration to transform resumes for ATS (Applicant Tracking System) compatibility and job matching. The system features a simplified, thread-based architecture with PostgreSQL-only persistence and human-in-the-loop validation.
 
 ## 🚀 Features
 
 - **v1.2 Architecture**: LangGraph v0.6 Supervisor + Workers pattern with PostgreSQL-only persistence
-- **Thread-based Conversations**: Single dialogue entry point with stateful multi-round conversations
+- **Thread-based Dialogues**: Single dialogue entry point with stateful multi-round interactions
 - **Specialized Workers**: BulletPolisher, ATS Matcher, and Document Parser agents with intelligent routing
 - **ATS Optimization**: Keyword density analysis, structure assessment, and quantification scoring
 - **Document Processing**: Support for PDF, DOCX, TXT with extensible parsing framework
@@ -143,7 +143,7 @@ python -m resume_ai.main
 
 ### Thread-based API
 
-The v1.2 API uses a conversation-based approach with thread management:
+The v1.2 API uses a thread-based approach with stateful thread management:
 
 #### Core Endpoints
 - `GET /health` - Health check endpoint
@@ -151,7 +151,7 @@ The v1.2 API uses a conversation-based approach with thread management:
 - `GET /redoc` - Alternative API documentation
 
 #### Thread Management (v1.2)
-- `POST /threads/` - Create new conversation thread
+- `POST /threads/` - Create new thread for dialogue
 - `POST /threads/{id}/chat` - Send message to thread (main entry point)
 - `GET /threads/{id}` - Get thread status and history
 - `POST /threads/{id}/confirm` - Confirm HITL actions
@@ -261,7 +261,7 @@ make restart-api
 - **Structured Logging**: JSON logs with thread context
 - **Error Tracking**: Comprehensive exception handling
 - **LLM Integration**: Token usage and cost tracking
-- **Thread Analytics**: Conversation flow and completion rates
+- **Thread Analytics**: Dialogue flow and completion rates
 
 ### Key Metrics
 
@@ -423,7 +423,7 @@ MIT License - see LICENSE file for details.
 
 - [x] PostgreSQL-only architecture
 - [x] LangGraph v0.6 Supervisor + Workers
-- [x] Thread-based conversations
+- [x] Thread-based dialogues
 - [x] Core workers (BulletPolisher, ATS, Parser)
 - [ ] Enhanced ATS scoring with embeddings
 - [ ] Frontend interface for thread management

@@ -68,12 +68,12 @@ class LangGraphSettings(BaseSettings):
     
     # Store configuration for cross-session memory
     store_type: str = Field("postgres", description="Store backend type")
-    store_namespace: str = Field("conversation_memory", description="Store namespace")
+    store_namespace: str = Field("thread_memory", description="Store namespace")
     
-    # Conversation settings
-    max_conversation_turns: int = Field(100, description="Maximum conversation turns")
-    conversation_timeout_minutes: int = Field(60, description="Conversation timeout")
-    enable_conversation_persistence: bool = Field(True, description="Enable conversation persistence")
+    # Thread settings
+    max_thread_turns: int = Field(100, description="Maximum thread turns")
+    thread_timeout_minutes: int = Field(60, description="Thread timeout")
+    enable_thread_persistence: bool = Field(True, description="Enable thread persistence")
     
     model_config = SettingsConfigDict(env_prefix="LANGGRAPH_")
 

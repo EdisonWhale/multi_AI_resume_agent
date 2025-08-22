@@ -1,13 +1,16 @@
 # Resume AI Development Makefile
-.PHONY: help dev prod setup test clean build lint format check deps migration
+.PHONY: help dev prod setup test clean build lint format check deps
 
 # Default target
 help:
 	@echo "Resume AI Development Commands:"
 	@echo ""
+	@echo "Environment:"
+	@echo "  make dev            - Start development environment"
+	@echo "  make prod           - Start production environment"
+	@echo "  make tools          - Start with database admin tools"
+	@echo ""
 	@echo "Development:"
-	@echo "  make dev            - Start full development environment"
-	@echo "  make dev-api-only   - Start API only (for external services)"
 	@echo "  make setup          - Initial development setup"
 	@echo "  make test           - Run tests"
 	@echo "  make lint           - Run linting"
@@ -15,38 +18,41 @@ help:
 	@echo "  make check          - Run all checks (lint + test)"
 	@echo ""
 	@echo "Database:"
-	@echo "  make migration - Create new migration"
-	@echo "  make migrate   - Run migrations"
-	@echo "  make rollback  - Rollback last migration"
+	@echo "  make init-db        - Initialize database with auto-created tables"
 	@echo ""
 	@echo "Docker:"
-	@echo "  make build     - Build Docker images"
-	@echo "  make up        - Start services"
-	@echo "  make down      - Stop services"
-	@echo "  make logs      - View logs"
-	@echo "  make shell     - Open shell in API container"
-	@echo ""
-	@echo "Production:"
-	@echo "  make prod      - Start production environment"
-	@echo "  make clean     - Clean up everything"
+	@echo "  make build          - Build Docker images"
+	@echo "  make up             - Start services"
+	@echo "  make down           - Stop services"
+	@echo "  make logs           - View logs"
+	@echo "  make shell          - Open shell in API container"
+	@echo "  make clean          - Clean up everything"
 
-# Development environment
-dev: up migrate
+# Development environment (auto-initializes database)
+dev:
+	@echo "🚀 Starting development environment..."
+	DEBUG=true AUTO_INIT_DB=true docker-compose up -d
 	@echo "✅ Development environment ready!"
-	@echo "API: http://localhost:8000"
-	@echo "Docs: http://localhost:8000/docs"
+	@echo "📊 Database tables auto-initialized"
+	@echo "🌐 API: http://localhost:8000"
+	@echo "📖 Docs: http://localhost:8000/docs"
 
-# API-only development (for external services)
-dev-api-only:
-	@echo "🚀 Starting API-only development environment..."
-	@echo "Make sure your external services are running:"
-	@echo "  - PostgreSQL"
-	@echo ""
-	@echo ""
-	docker-compose -f docker-compose.api-only.yml up --build
-	@echo "✅ API-only environment ready!"
-	@echo "API: http://localhost:8000"
-	@echo "Docs: http://localhost:8000/docs"
+# Production environment
+prod:
+	@echo "🚀 Starting production environment..."
+	DEBUG=false BUILD_TARGET=production AUTO_INIT_DB=false docker-compose up -d
+	@echo "✅ Production environment ready!"
+	@echo "⚠️  Remember to manually initialize database in production"
+	@echo "🌐 API: http://localhost:8000"
+
+# Development with admin tools
+tools:
+	@echo "🚀 Starting development environment with admin tools..."
+	DEBUG=true AUTO_INIT_DB=true docker-compose --profile tools up -d
+	@echo "✅ Development environment with tools ready!"
+	@echo "🌐 API: http://localhost:8000"
+	@echo "📖 Docs: http://localhost:8000/docs"
+	@echo "🛠️  Adminer: http://localhost:8080"
 
 setup:
 	@chmod +x scripts/dev-setup.sh
@@ -68,20 +74,11 @@ logs:
 shell:
 	docker-compose exec api bash
 
-# Production
-prod:
-	docker-compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+
 
 # Database
-migration:
-	@read -p "Migration name: " name; \
-	docker-compose exec api python -m resume_ai.cli create-migration "$$name"
-
-migrate:
-	docker-compose exec api python -m resume_ai.cli migrate
-
-rollback:
-	docker-compose exec api python -m resume_ai.cli rollback
+init-db:
+	docker-compose exec api python -m resume_ai.cli init-db
 
 # Code quality
 test:

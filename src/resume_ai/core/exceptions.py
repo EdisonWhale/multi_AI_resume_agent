@@ -89,5 +89,5 @@ class ResourceConflictError(ResumeAIException):
 
 
 class ConversationError(ResumeAIException):
-    """Raised when conversation operations fail."""
+    """Raised when thread operations fail. (Kept for compatibility)"""
     pass

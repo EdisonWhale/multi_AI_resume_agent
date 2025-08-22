@@ -41,23 +41,16 @@ async def initialize_services() -> None:
         await initialize_database()
         logger.info("Database initialized")
         
-        # Initialize conversation system (LangGraph PostgresSaver and Store)
-        # v1.2 compliant: PostgreSQL-only architecture
-        from ..core.dependencies import get_langgraph_checkpointer, get_conversation_store
+        # Initialize Thread system (LangGraph PostgresSaver only)
+        # v1.2 compliant: PostgreSQL-only architecture, no conversation dependencies
+        from ..core.dependencies import get_langgraph_checkpointer
         
-        # Initialize LangGraph PostgresSaver
+        # Initialize LangGraph PostgresSaver for Thread persistence
         try:
             postgres_saver = await get_langgraph_checkpointer()
-            logger.info("LangGraph PostgresSaver initialized")
+            logger.info("LangGraph PostgresSaver initialized for Thread system")
         except Exception as e:
             logger.warning("Failed to initialize PostgresSaver", error=str(e))
-            
-        # Initialize conversation store
-        try:
-            conversation_store = await get_conversation_store()
-            logger.info("LangGraph conversation store initialized")
-        except Exception as e:
-            logger.warning("Failed to initialize conversation store", error=str(e))
         
         # Initialize other services as needed
         logger.info("All services initialized successfully")
@@ -140,7 +133,7 @@ def setup_exception_handlers(app: FastAPI) -> None:
         
         status_code_map = {
             "ValidationError": 400,
-            "ConversationError": 400,
+            "ConversationError": 400,  # Kept for Thread error handling
             "FileProcessingError": 422,
             "AgentExecutionError": 500,
             "WorkflowError": 500,

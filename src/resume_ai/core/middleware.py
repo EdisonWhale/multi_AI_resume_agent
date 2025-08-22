@@ -12,7 +12,7 @@ from starlette.responses import JSONResponse
 
 from .config import settings
 from .logging import get_logger
-from .exceptions import ConversationError, WorkflowError
+from .exceptions import ConversationError, WorkflowError  # ConversationError kept for Thread error handling
 
 logger = get_logger(__name__)
 
@@ -69,11 +69,11 @@ class SimpleLoggingMiddleware(BaseHTTPMiddleware):
             raise
 
 
-class ConversationErrorMiddleware(BaseHTTPMiddleware):
-    """Enhanced error handling middleware for conversation and LangGraph workflows."""
+class ThreadErrorMiddleware(BaseHTTPMiddleware):
+    """Enhanced error handling middleware for Thread system and LangGraph workflows."""
     
     async def dispatch(self, request: Request, call_next: Callable) -> Response:
-        """Handle conversation-specific errors with appropriate responses."""
+        """Handle Thread workflow errors with appropriate responses."""
         request_id = getattr(request.state, "request_id", "unknown")
         
         try:
@@ -82,7 +82,7 @@ class ConversationErrorMiddleware(BaseHTTPMiddleware):
             
         except asyncio.TimeoutError as e:
             logger.warning(
-                "Conversation timeout",
+                "Thread workflow timeout",
                 request_id=request_id,
                 path=request.url.path,
                 error=str(e)
@@ -91,17 +91,17 @@ class ConversationErrorMiddleware(BaseHTTPMiddleware):
                 status_code=408,
                 content={
                     "error": {
-                        "type": "ConversationTimeout",
-                        "message": "The conversation workflow timed out. Please try again.",
+                        "type": "ThreadTimeout",
+                        "message": "The thread workflow timed out. Please try again.",
                         "request_id": request_id,
                         "suggested_action": "retry_with_shorter_operation"
                     }
                 }
             )
             
-        except ConversationError as e:
+        except ConversationError as e:  # Kept for Thread error handling
             logger.warning(
-                "Conversation error",
+                "Thread processing error",
                 request_id=request_id,
                 path=request.url.path,
                 error_code=e.error_code,
@@ -111,7 +111,7 @@ class ConversationErrorMiddleware(BaseHTTPMiddleware):
                 status_code=400,
                 content={
                     "error": {
-                        "type": "ConversationError",
+                        "type": "ThreadError",
                         "code": e.error_code,
                         "message": e.message,
                         "details": e.details,
@@ -158,7 +158,7 @@ class ConversationErrorMiddleware(BaseHTTPMiddleware):
                     content={
                         "error": {
                             "type": "WorkflowSystemError", 
-                            "message": "The conversation system is temporarily unavailable. Please try again later.",
+                            "message": "The thread system is temporarily unavailable. Please try again later.",
                             "request_id": request_id,
                             "suggested_action": "retry_later"
                         }
@@ -170,7 +170,7 @@ class ConversationErrorMiddleware(BaseHTTPMiddleware):
 
 
 def setup_middleware(app) -> None:
-    """Configure middleware for conversation-enhanced application."""
+    """Configure middleware for Thread-enhanced application."""
     
     # CORS middleware (essential for client applications)
     app.add_middleware(
@@ -184,4 +184,4 @@ def setup_middleware(app) -> None:
     # Enhanced middleware stack
     app.add_middleware(RequestIDMiddleware)
     app.add_middleware(SimpleLoggingMiddleware)
-    app.add_middleware(ConversationErrorMiddleware)
+    app.add_middleware(ThreadErrorMiddleware)

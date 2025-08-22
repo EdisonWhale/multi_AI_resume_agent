@@ -19,11 +19,11 @@ from pydantic import BaseModel, Field
 
 from ...core.logging import get_logger
 from ...core.dependencies import (
-    get_conversation_service,
-    get_langgraph_checkpointer,
-    get_conversation_store
+    get_database_session,
+    get_langgraph_checkpointer
+    # get_conversation_store removed - Thread API uses PostgresSaver only
 )
-from ...core.exceptions import ConversationError, ValidationError
+from ...core.exceptions import DatabaseError, ValidationError
 from ...schemas.threads import (
     ThreadCreateRequest,
     ThreadChatRequest,
@@ -34,7 +34,8 @@ from ...schemas.threads import (
     create_initial_thread_state
 )
 from ...workflows.thread_supervisor import ThreadSupervisor
-from ...services.conversation import ConversationService
+from ...services.thread_manager import ThreadManager, get_thread_manager
+from sqlalchemy.ext.asyncio import AsyncSession
 
 logger = get_logger(__name__)
 router = APIRouter(prefix="/threads", tags=["threads"])
@@ -75,7 +76,8 @@ async def get_thread_supervisor() -> ThreadSupervisor:
     
     if thread_supervisor is None:
         checkpointer = await get_langgraph_checkpointer()
-        store = await get_conversation_store()
+        # Store removed - Thread API uses PostgresSaver only for persistence
+        store = None
         
         thread_supervisor = ThreadSupervisor(
             checkpointer=checkpointer,
@@ -89,10 +91,10 @@ async def get_thread_supervisor() -> ThreadSupervisor:
 @router.get("", response_model=Dict[str, Any])
 async def list_threads(
     user_id: str = "default_user", 
-    conversation_service: ConversationService = Depends(get_conversation_service)
+    db_session: AsyncSession = Depends(get_database_session)
 ) -> Dict[str, Any]:
     """
-    List conversation threads for a user.
+    List threads for a user.
     
     Returns paginated list of threads.
     """
@@ -117,10 +119,10 @@ async def list_threads(
 async def create_thread(
     request: ThreadCreateRequestAPI,
     background_tasks: BackgroundTasks,
-    conversation_service: ConversationService = Depends(get_conversation_service)
+    db_session: AsyncSession = Depends(get_database_session)
 ) -> ThreadResponse:
     """
-    Create a new conversation thread.
+    Create a new thread.
     
     Returns thread_id for subsequent /threads/{id}/chat interactions.
     Follows v1.2 single dialogue entry point pattern.
@@ -140,14 +142,15 @@ async def create_thread(
             workflow_config=request.workflow_config or {}
         )
         
-        # Create thread record in database
-        thread_record = await conversation_service.create_thread_record(
+        # Create thread record in database using ThreadManager
+        thread_manager = await get_thread_manager(db_session)
+        success = await thread_manager.create_thread_record(
             thread_id=thread_id,
             user_id=request.user_id,
             initial_state=initial_state
         )
         
-        if not thread_record:
+        if not success:
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 detail="Failed to create thread record"
@@ -188,7 +191,7 @@ async def create_thread(
 async def chat_with_thread(
     thread_id: str,
     request: ThreadChatRequestAPI,
-    conversation_service: ConversationService = Depends(get_conversation_service)
+    db_session: AsyncSession = Depends(get_database_session)
 ) -> ThreadChatResponse:
     """
     Send message to thread - single dialogue entry point.
@@ -199,9 +202,10 @@ async def chat_with_thread(
     try:
         logger.info(f"Processing chat message for thread {thread_id}")
         
-        # Validate thread exists
-        thread_record = await conversation_service.get_conversation_thread(thread_id)
-        if not thread_record or not thread_record.is_active:
+        # Validate thread exists using ThreadManager
+        thread_manager = await get_thread_manager(db_session)
+        thread_record = await thread_manager.get_thread_record(thread_id)
+        if not thread_record or not thread_record.get("is_active", False):
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Thread not found or inactive"
@@ -219,13 +223,13 @@ async def chat_with_thread(
             metadata=request.metadata or {}
         )
         
-        # Sync updated state with database
-        await conversation_service.sync_langgraph_state(thread_id, result_state)
+        # Update thread activity in database
+        await thread_manager.update_thread_activity(thread_id, result_state)
         
         # Extract response data from updated state
         all_messages = result_state.get("messages", [])
         
-        # Get only assistant messages from the recent conversation
+        # Get only assistant messages from the recent thread interaction
         response_messages = []
         for msg in all_messages:
             if msg.get("role") == "assistant":
@@ -270,7 +274,7 @@ async def chat_with_thread(
 @router.get("/{thread_id}", response_model=ThreadStatusResponse)
 async def get_thread_status(
     thread_id: str,
-    conversation_service: ConversationService = Depends(get_conversation_service)
+    db_session: AsyncSession = Depends(get_database_session)
 ) -> ThreadStatusResponse:
     """
     Get current thread status and state.
@@ -278,8 +282,9 @@ async def get_thread_status(
     Returns thread metadata, progress, and recent activity.
     """
     try:
-        # Get thread record from database
-        thread_record = await conversation_service.get_conversation_thread(thread_id)
+        # Get thread record from database using ThreadManager
+        thread_manager = await get_thread_manager(db_session)
+        thread_record = await thread_manager.get_thread_record(thread_id)
         if not thread_record:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -291,27 +296,27 @@ async def get_thread_status(
         current_state = await supervisor.get_thread_state(thread_id)
         
         # Get recent messages
-        recent_messages = await conversation_service.get_conversation_messages(
+        recent_messages = await thread_manager.get_recent_messages(
             thread_id=thread_id,
             limit=10
         )
         
         return ThreadStatusResponse(
             thread_id=thread_id,
-            user_id=thread_record.user_id,
+            user_id=thread_record["user_id"],
             current_stage=current_state.get("current_stage", "initialized"),
             progress_percentage=current_state.get("progress_percentage", 0.0),
             waiting_for_user=current_state.get("waiting_for_user", False),
             expected_input=current_state.get("expected_user_input"),
             is_interrupted=current_state.get("interrupted", False),
             interrupt_reason=current_state.get("interrupt_reason"),
-            created_at=thread_record.created_at,
-            last_activity=thread_record.last_activity_at,
+            created_at=thread_record["created_at"] if "created_at" in thread_record else datetime.utcnow(),
+            last_activity=thread_record["last_activity_at"] if "last_activity_at" in thread_record else datetime.utcnow(),
             message_count=len(recent_messages),
             recent_messages=recent_messages[-5:] if recent_messages else [],
             available_actions=current_state.get("available_actions", []),
-            has_errors=thread_record.error_count > 0,
-            error_details={"last_error": thread_record.last_error_message} if thread_record.last_error_message else None
+            has_errors=thread_record.get("error_count", 0) > 0,
+            error_details={"last_error": thread_record.get("last_error_message")} if thread_record.get("last_error_message") else None
         )
         
     except HTTPException:
@@ -328,7 +333,7 @@ async def get_thread_status(
 async def confirm_thread_action(
     thread_id: str,
     request: ThreadConfirmRequestAPI,
-    conversation_service: ConversationService = Depends(get_conversation_service)
+    db_session: AsyncSession = Depends(get_database_session)
 ) -> ThreadChatResponse:
     """
     Confirm or reject HITL (Human-in-the-Loop) actions.
@@ -339,9 +344,10 @@ async def confirm_thread_action(
     try:
         logger.info(f"Processing confirmation for thread {thread_id}: {request.action}")
         
-        # Validate thread exists and is interrupted
-        thread_record = await conversation_service.get_conversation_thread(thread_id)
-        if not thread_record or not thread_record.is_active:
+        # Validate thread exists and is interrupted using ThreadManager
+        thread_manager = await get_thread_manager(db_session)
+        thread_record = await thread_manager.get_thread_record(thread_id)
+        if not thread_record or not thread_record.get("is_active", False):
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Thread not found or inactive"
@@ -366,8 +372,8 @@ async def confirm_thread_action(
             modifications=request.modifications or {}
         )
         
-        # Update database with new state
-        await conversation_service.sync_langgraph_state(thread_id, result_state)
+        # Update thread activity in database
+        await thread_manager.update_thread_activity(thread_id, result_state)
         
         return ThreadChatResponse(
             thread_id=thread_id,
@@ -396,18 +402,19 @@ async def confirm_thread_action(
 async def export_thread_result(
     thread_id: str,
     format: str = "json",
-    conversation_service: ConversationService = Depends(get_conversation_service)
+    db_session: AsyncSession = Depends(get_database_session)
 ):
     """
-    Export final resume and conversation artifacts.
+    Export final resume and thread artifacts.
     
     Generates downloadable files with optimized resume.
     """
     try:
         logger.info(f"Exporting thread result for {thread_id} in format {format}")
         
-        # Validate thread exists
-        thread_record = await conversation_service.get_conversation_thread(thread_id)
+        # Validate thread exists using ThreadManager
+        thread_manager = await get_thread_manager(db_session)
+        thread_record = await thread_manager.get_thread_record(thread_id)
         if not thread_record:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -474,11 +481,13 @@ async def export_thread_result(
 @router.delete("/{thread_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_thread(
     thread_id: str,
-    conversation_service: ConversationService = Depends(get_conversation_service)
+    db_session: AsyncSession = Depends(get_database_session)
 ):
     """Delete thread and all associated data."""
     try:
-        success = await conversation_service.delete_conversation_thread(thread_id, user_id="system")
+        # Delete using ThreadManager
+        thread_manager = await get_thread_manager(db_session)
+        success = await thread_manager.delete_thread(thread_id)
         if not success:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,

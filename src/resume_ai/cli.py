@@ -5,8 +5,6 @@ import sys
 from typing import Optional
 
 import typer
-from alembic import command
-from alembic.config import Config
 
 from .core.config import settings
 from .core.logging import setup_logging, get_logger
@@ -24,25 +22,14 @@ def main():
 
 
 @app.command()
-def init_db(
-    create_tables: bool = typer.Option(True, help="Create database tables"),
-    run_migrations: bool = typer.Option(False, help="Run pending migrations")
-):
-    """Initialize the database."""
+def init_db():
+    """Initialize the database with auto-created tables."""
     setup_logging()
     
     async def _init_db():
         try:
             logger.info("Initializing database...")
-            
-            if run_migrations:
-                logger.info("Running database migrations...")
-                alembic_cfg = Config("alembic.ini")
-                command.upgrade(alembic_cfg, "head")
-                logger.info("Migrations completed")
-            
-            if create_tables:
-                await initialize_database()
+            await initialize_database()
             
             # Check health
             health = await check_database_health()
@@ -94,67 +81,7 @@ def check_health():
     asyncio.run(_check_health())
 
 
-@app.command()
-def create_migration(
-    message: str = typer.Argument(..., help="Migration message"),
-    autogenerate: bool = typer.Option(True, help="Auto-generate migration from model changes")
-):
-    """Create a new database migration."""
-    setup_logging()
-    
-    try:
-        logger.info("Creating migration", message=message)
-        alembic_cfg = Config("alembic.ini")
-        
-        if autogenerate:
-            command.revision(alembic_cfg, message=message, autogenerate=True)
-        else:
-            command.revision(alembic_cfg, message=message)
-        
-        typer.echo(f"✅ Migration created: {message}")
-        
-    except Exception as e:
-        logger.error("Migration creation failed", error=str(e), exc_info=True)
-        typer.echo(f"❌ Migration creation failed: {e}")
-        sys.exit(1)
 
-
-@app.command()
-def migrate(
-    revision: str = typer.Option("head", help="Target revision")
-):
-    """Run database migrations."""
-    setup_logging()
-    
-    try:
-        logger.info("Running migrations", target=revision)
-        alembic_cfg = Config("alembic.ini")
-        command.upgrade(alembic_cfg, revision)
-        typer.echo("✅ Migrations completed")
-        
-    except Exception as e:
-        logger.error("Migration failed", error=str(e), exc_info=True)
-        typer.echo(f"❌ Migration failed: {e}")
-        sys.exit(1)
-
-
-@app.command()
-def rollback(
-    revision: str = typer.Option("-1", help="Target revision (default: previous)")
-):
-    """Rollback database migrations."""
-    setup_logging()
-    
-    try:
-        logger.info("Rolling back migrations", target=revision)
-        alembic_cfg = Config("alembic.ini")
-        command.downgrade(alembic_cfg, revision)
-        typer.echo("✅ Rollback completed")
-        
-    except Exception as e:
-        logger.error("Rollback failed", error=str(e), exc_info=True)
-        typer.echo(f"❌ Rollback failed: {e}")
-        sys.exit(1)
 
 
 @app.command()

@@ -133,7 +133,7 @@ class WorkflowState(BaseModel):
     user_preferences: Dict[str, Any] = Field(default_factory=dict, description="User preferences and settings")
     
     # Messages and communication
-    messages: List[AgentMessage] = Field(default_factory=list, description="Conversation history")
+    messages: List[AgentMessage] = Field(default_factory=list, description="Thread message history")
     
     # Agent executions
     executions: List[AgentExecution] = Field(default_factory=list, description="Agent execution history")
