@@ -149,9 +149,8 @@ async def upload_resume(
             "demo_user",
             openai_service,
             db_service,
-            vector_service
+            None  # vector_service disabled - not implemented
         )
-        
         # Initialize workflow tracking
         _active_workflows[workflow_id] = {
             "status": WorkflowStatus.PENDING,
@@ -208,9 +207,8 @@ async def start_workflow(
             "demo_user",
             openai_service,
             db_service,
-            vector_service
+            None  # vector_service disabled - not implemented
         )
-        
         # Initialize workflow tracking
         _active_workflows[workflow_id] = {
             "status": WorkflowStatus.PENDING,
@@ -426,7 +424,7 @@ async def _execute_workflow(
     user_id: str,
     openai_service: OpenAIService,
     db_service: DatabaseService,
-    # vector_service: VectorStoreService  # TODO: Implement when needed
+    # # vector_service: VectorStoreService  # TODO: Implement when needed  # TODO: Implement when needed
 ):
     """Execute the complete workflow in background."""
     start_time = datetime.utcnow()
@@ -503,7 +501,7 @@ async def _execute_text_workflow(
     user_id: str,
     openai_service: OpenAIService,
     db_service: DatabaseService,
-    # vector_service: VectorStoreService  # TODO: Implement when needed
+    # # vector_service: VectorStoreService  # TODO: Implement when needed  # TODO: Implement when needed
 ):
     """Execute workflow for text-based resume input."""
     start_time = datetime.utcnow()

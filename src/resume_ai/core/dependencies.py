@@ -68,32 +68,39 @@ def get_settings():
 
 
 async def get_langgraph_checkpointer():
-    """Get LangGraph checkpointer dependency - PostgresSaver for persistence."""
+    """Get LangGraph checkpointer dependency - Use MemorySaver for stability."""
     
     try:
-        from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
-        
-        # Use the async URL directly for AsyncPostgresSaver
-        async_url = settings.database.url
-        
-        # Convert to postgres:// scheme if needed (AsyncPostgresSaver supports postgresql://)
-        if "postgresql+asyncpg://" in async_url:
-            # AsyncPostgresSaver can handle postgresql:// URLs
-            async_url = async_url.replace("postgresql+asyncpg://", "postgresql://")
-        
-        # Create a fresh AsyncPostgresSaver instance each time
-        # This avoids connection lifecycle issues with FastAPI dependency injection
-        saver = AsyncPostgresSaver.from_conn_string(async_url)
-        
-        print("✅ Using PostgreSQL checkpointer (persistent across restarts)")
+        # For immediate compatibility, use MemorySaver
+        # This avoids the AsyncPostgresSaver context manager issues
+        from langgraph.checkpoint.memory import MemorySaver
+        saver = MemorySaver()
+        print("✅ Using Memory checkpointer (session-persistent)")
         return saver
         
+        # TODO: Re-enable PostgreSQL checkpointer once async context manager issue is resolved
+        # from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+        # 
+        # # Use the async URL directly for AsyncPostgresSaver
+        # async_url = settings.database.url
+        # 
+        # # Convert to postgres:// scheme if needed (AsyncPostgresSaver supports postgresql://)
+        # if "postgresql+asyncpg://" in async_url:
+        #     # AsyncPostgresSaver can handle postgresql:// URLs
+        #     async_url = async_url.replace("postgresql+asyncpg://", "postgresql://")
+        # 
+        # # Create checkpointer instance
+        # checkpointer_context = AsyncPostgresSaver.from_conn_string(async_url)
+        # 
+        # print("✅ Using PostgreSQL checkpointer (persistent across restarts)")
+        # return checkpointer_context
+        
     except Exception as e:
-        # Fallback to MemorySaver if PostgreSQL is unavailable
+        # Final fallback to MemorySaver
         try:
             from langgraph.checkpoint.memory import MemorySaver
             saver = MemorySaver()
-            print("⚠️ PostgreSQL unavailable, using memory checkpointer (no persistence)")
+            print("⚠️ Fallback to memory checkpointer due to error")
             return saver
         except Exception as fallback_e:
             raise HTTPException(
