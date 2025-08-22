@@ -366,9 +366,8 @@ class ResumeAPITester:
         
         # 4. 简历管理功能测试
         self.log(f"\n{Colors.GREEN}4️⃣ 简历管理功能{Colors.END}")
-        await self.test_endpoint("GET", "/api/v1/resume")
-        await self.test_endpoint("GET", "/api/v1/resume/test_resume_123")
-        await self.test_endpoint("DELETE", "/api/v1/resume/test_resume_123")
+        self.log("简历管理端点已移除 - 功能已迁移到线程工作流")
+        # Resume management endpoints removed - functionality moved to thread workflow
         
         # 5. 工作流管理功能测试
         self.log(f"\n{Colors.GREEN}5️⃣ 工作流管理功能{Colors.END}")

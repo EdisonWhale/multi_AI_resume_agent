@@ -3,7 +3,6 @@
 from fastapi import APIRouter
 
 from .upload import router as upload_router
-from .resume import router as resume_router
 # Removed conversation router - using threads-only architecture
 from .threads import router as threads_router
 
@@ -15,6 +14,6 @@ api_router.include_router(threads_router, tags=["Threads v1.2"])
 
 # Supporting routes
 api_router.include_router(upload_router, prefix="/upload", tags=["File Upload"])
-api_router.include_router(resume_router, prefix="/resume", tags=["Resume Management"])
+# resume_router removed - redundant with thread-based workflow
 # conversation_router removed - unified threads-only architecture
 # workflow_router removed - replaced by intelligent Thread system

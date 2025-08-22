@@ -139,20 +139,9 @@ PREFERRED QUALIFICATIONS:
         print(f"   ✅ Chat endpoint: {new_thread['data']['chat_endpoint']}")
         print()
         
-        # 4. Resume Management
-        print("4️⃣ Testing Resume Management")
-        
-        # List resumes
-        resumes = await self.get("/api/v1/resume", params={"limit": 10, "offset": 0})
-        print(f"   ✅ User resumes: {resumes['total']} found")
-        
-        # Get a specific resume (using mock ID)
-        mock_resume_id = "resume_demo_12345"
-        try:
-            resume_meta = await self.get(f"/api/v1/resume/{mock_resume_id}")
-            print(f"   ✅ Resume metadata: {resume_meta['title']} (ATS Score: {resume_meta.get('ats_score', 'N/A')})")
-        except Exception as e:
-            print(f"   ℹ️ Resume {mock_resume_id} not found (expected for demo)")
+        # 4. Resume Management (Removed - handled through thread workflow)
+        print("4️⃣ Resume Management Status")
+        print("   ℹ️ Resume management endpoints removed - functionality moved to thread-based workflow")
         print()
         
         # 5. Workflow Management (Basic Operations)
@@ -201,9 +190,7 @@ PREFERRED QUALIFICATIONS:
         print("• ✅ Upload - File Deletion (/api/v1/upload/{file_id})")
         print("• ✅ Threads - List (/api/v1/threads)")
         print("• ✅ Threads - Create (/api/v1/threads)")
-        print("• ✅ Resume - List (/api/v1/resume)")
-        print("• ✅ Resume - Get Metadata (/api/v1/resume/{id})")
-        print("• ✅ Resume - Delete (/api/v1/resume/{id})")
+        print("• ℹ️ Resume Management - Moved to thread-based workflow")
         print("• ✅ Workflow - List User Workflows (/api/v1/workflow/user/{id})")
         print("• ✅ Workflow - Control Operations (pause/resume/cancel)")
         print()

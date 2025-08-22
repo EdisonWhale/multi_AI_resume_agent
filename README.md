@@ -131,10 +131,9 @@ python start.py --check-only
 - `GET /redoc` - Alternative API documentation
 
 #### Current API Routes
-- **Thread Management**: `/threads/` - Thread-based dialogue system (in development)
+- **Thread Management**: `/threads/` - Thread-based dialogue system (v1.2 architecture)
 - **File Upload**: `/upload/` - Document upload and processing
-- **Resume Management**: `/resume/` - Resume CRUD operations
-- **Workflow**: `/workflow/` - Processing workflow management
+- **Workflow**: `/workflow/` - Processing workflow management (deprecated - replaced by threads)
 
 ### Testing the Demo
 

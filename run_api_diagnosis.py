@@ -214,8 +214,8 @@ class APIDiagnosticsTool:
                 "/health",
                 "/docs", 
                 "/api/v1/upload/supported-types",
-                "/api/v1/threads",
-                "/api/v1/resume"
+                "/api/v1/threads"
+                # "/api/v1/resume" removed - functionality moved to thread workflow
             ]
             
             results = {}

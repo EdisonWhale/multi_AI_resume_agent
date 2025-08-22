@@ -301,18 +301,7 @@ class APITester:
         print("📄 Testing Resume Management Endpoints")
         print("-" * 40)
         
-        # Test list resumes
-        await self.test_endpoint("GET", "/api/v1/resume", "List Resumes",
-                                params={"limit": 20, "offset": 0})
-        
-        # Test get specific resume
-        sample_resume_id = "resume_12345678-1234-1234-1234-123456789abc"
-        await self.test_endpoint("GET", f"/api/v1/resume/{sample_resume_id}",
-                                "Get Resume Metadata")
-        
-        # Test delete resume
-        await self.test_endpoint("DELETE", f"/api/v1/resume/{sample_resume_id}",
-                                "Delete Resume")
+        # Resume management endpoints removed - now handled through thread workflow
     
     def print_summary(self):
         """Print test results summary."""
