@@ -204,3 +204,72 @@ alembic.ini.local
 
 # Development tools
 .pre-commit-config.yaml.local
+
+# Node.js dependencies
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# React/Vite build outputs
+dist/
+dist-ssr/
+*.local
+
+# Frontend environment files
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# TypeScript
+*.tsbuildinfo
+
+# Parcel
+.cache/
+.parcel-cache/
+
+# Next.js (if used in future)
+.next/
+out/
+
+# Storybook (if used)
+storybook-static/
+
+# Playwright (if used for e2e testing)
+/test-results/
+/playwright-report/
+/playwright/.cache/
+
+# Coverage
+coverage/
+*.lcov
+
+# ESLint cache
+.eslintcache
+
+# Yarn
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/sdks
+!.yarn/versions
+
+# Package manager lock files
+package-lock.json
+yarn.lock
+pnpm-lock.yaml
