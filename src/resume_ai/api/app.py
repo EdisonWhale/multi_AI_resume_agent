@@ -160,15 +160,41 @@ def setup_exception_handlers(app: FastAPI) -> None:
             }
         )
     
+    def clean_validation_errors(errors):
+        """Clean validation errors to remove non-JSON-serializable objects."""
+        cleaned_errors = []
+        for error in errors:
+            cleaned_error = {}
+            for key, value in error.items():
+                if key == 'input' and isinstance(value, bytes):
+                    # Convert bytes to a string representation for logging
+                    cleaned_error[key] = f"<bytes: {len(value)} bytes>"
+                elif isinstance(value, bytes):
+                    cleaned_error[key] = f"<bytes: {len(value)} bytes>"
+                elif isinstance(value, (dict, list)):
+                    # For nested structures, recursively clean
+                    try:
+                        import json
+                        json.dumps(value)  # Test if serializable
+                        cleaned_error[key] = value
+                    except (TypeError, ValueError):
+                        cleaned_error[key] = str(value)
+                else:
+                    cleaned_error[key] = value
+            cleaned_errors.append(cleaned_error)
+        return cleaned_errors
+
     @app.exception_handler(RequestValidationError)
     async def validation_exception_handler(
         request: Request, 
         exc: RequestValidationError
     ) -> JSONResponse:
         """Handle Pydantic validation errors."""
+        cleaned_errors = clean_validation_errors(exc.errors())
+        
         logger.warning(
             "Validation error",
-            errors=exc.errors(),
+            errors=cleaned_errors,
             request_id=getattr(request.state, "request_id", "unknown"),
         )
         
@@ -178,7 +204,7 @@ def setup_exception_handlers(app: FastAPI) -> None:
                 "error": {
                     "type": "ValidationError",
                     "message": "Request validation failed",
-                    "details": exc.errors(),
+                    "details": cleaned_errors,
                 }
             }
         )

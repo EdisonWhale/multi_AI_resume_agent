@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
+import { useParams, useNavigate, useLocation } from 'react-router-dom'
 import { Send, User, Bot, AlertCircle, CheckCircle, Download } from 'lucide-react'
 import clsx from 'clsx'
 import { 
@@ -12,21 +12,29 @@ import {
   useConfirmAction, 
   useExportThread 
 } from '../hooks'
-import { useErrors, useActions, useUI } from '../stores'
+import { useErrors, useActions } from '../stores'
 import type { Message, ThreadStage } from '../types/api'
+
+interface LocationState {
+  resumeFile?: File
+  jobDescriptionFile?: File
+  shouldSendInitialMessage?: boolean
+}
 
 export const Chat: React.FC = () => {
   const { threadId } = useParams<{ threadId: string }>()
   const navigate = useNavigate()
+  const location = useLocation()
+  const locationState = location.state as LocationState
   
   // 状态
   const [messageInput, setMessageInput] = useState('')
   const [autoScroll, setAutoScroll] = useState(true)
+  const [initialMessageSent, setInitialMessageSent] = useState(false)
   
   // Zustand状态管理
   const errors = useErrors()
   const actions = useActions()
-  const ui = useUI()
   
   // Refs
   const messagesEndRef = useRef<HTMLDivElement>(null)
@@ -130,6 +138,44 @@ export const Chat: React.FC = () => {
     }
   }
 
+  // 自动发送初始消息（包含文件）
+  useEffect(() => {
+    if (
+      threadId && 
+      locationState?.shouldSendInitialMessage && 
+      locationState?.resumeFile && 
+      !initialMessageSent && 
+      !sendMessage.isPending
+    ) {
+      const sendInitialMessage = async () => {
+        try {
+          actions.clearError('api')
+          actions.updateLastActivity()
+          
+          const files: File[] = [locationState.resumeFile!]
+          if (locationState.jobDescriptionFile) {
+            files.push(locationState.jobDescriptionFile)
+          }
+          
+          await sendMessage.mutateAsync({
+            threadId,
+            request: { 
+              message: '我上传了简历文件，请帮我进行全面的优化分析',
+              attachments: files
+            }
+          })
+          
+          setInitialMessageSent(true)
+        } catch (error) {
+          console.error('发送初始消息失败:', error)
+          actions.setError('api', '发送初始消息失败，请重试')
+        }
+      }
+      
+      sendInitialMessage()
+    }
+  }, [threadId, locationState, initialMessageSent, sendMessage, actions])
+
   // 渲染消息
   const renderMessage = (message: Message, index: number) => {
     const isUser = message.role === 'user'
@@ -203,7 +249,7 @@ export const Chat: React.FC = () => {
             <div>
               <h3 className="text-sm font-medium text-red-800">加载失败</h3>
               <p className="text-sm text-red-600 mt-1">
-                {threadError?.message || '无法加载对话信息'}
+                {(threadError as any)?.message || '无法加载对话信息'}
               </p>
             </div>
           </div>

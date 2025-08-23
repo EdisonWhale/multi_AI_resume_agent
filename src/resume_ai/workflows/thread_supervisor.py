@@ -53,11 +53,11 @@ class TrueLangGraphAgent:
         self.store = store
         self.enable_human_in_loop = enable_human_in_loop
         
-        # 初始化LLM服务
-        self.llm = self._initialize_llm()
-        
         # 创建工具集
         self.tools = self._create_tools()
+        
+        # 初始化LLM服务 (在工具创建后)
+        self.llm = self._initialize_llm()
         
         # 创建真正的工作流
         try:
@@ -78,7 +78,7 @@ class TrueLangGraphAgent:
             
             # 使用OpenAI作为默认LLM
             llm = ChatOpenAI(
-                model="gpt-3.5-turbo",
+                model="gpt-5",
                 temperature=0.1,
                 api_key=api_key
             )
@@ -300,7 +300,15 @@ class TrueLangGraphAgent:
             
             # 获取最后一条用户消息
             last_message = messages[-1]
-            if last_message.get("role") != "user":
+            # 处理不同的消息格式
+            if hasattr(last_message, 'type') and last_message.type == 'human':
+                # LangChain HumanMessage object
+                pass
+            elif isinstance(last_message, dict) and last_message.get("role") != "user":
+                # 字典格式的消息
+                return state
+            elif not isinstance(last_message, dict) and not hasattr(last_message, 'type'):
+                # 未知格式
                 return state
             
             # 使用LLM生成响应，AI可以自主选择是否调用工具
@@ -323,10 +331,28 @@ class TrueLangGraphAgent:
 请根据用户的具体需求，提供专业、有用的帮助。"""
                     
                     # 构建完整的消息列表
+                    def convert_to_langchain_message(msg):
+                        """Convert message to LangChain format"""
+                        if hasattr(msg, 'type'):
+                            # Already a LangChain message object
+                            return msg
+                        elif isinstance(msg, dict):
+                            # Dictionary format - convert to LangChain message
+                            content = msg.get("content", "")
+                            role = msg.get("role", "user")
+                            if role == "user":
+                                return HumanMessage(content=content)
+                            elif role == "assistant":
+                                return AIMessage(content=content)
+                            else:
+                                return HumanMessage(content=content)  # Default to human
+                        else:
+                            # Unknown format - try to convert to string
+                            return HumanMessage(content=str(msg))
+                    
                     full_messages = [
                         SystemMessage(content=system_prompt),
-                        *[HumanMessage(content=msg.get("content", "")) if msg.get("role") == "user" 
-                          else AIMessage(content=msg.get("content", "")) for msg in messages[-5:]]
+                        *[convert_to_langchain_message(msg) for msg in messages[-5:]]
                     ]
                     
                     # 调用LLM，AI可以自主选择工具
@@ -416,7 +442,17 @@ class TrueLangGraphAgent:
             tool_calls = state.get("tool_calls", [])
             
             if tool_calls:
-                logger.info(f"AI选择了工具: {[tc.get('name', 'unknown') for tc in tool_calls]}")
+                # 安全地获取工具名称，处理不同格式的tool_calls
+                tool_names = []
+                for tc in tool_calls:
+                    if hasattr(tc, 'name'):
+                        tool_names.append(tc.name)
+                    elif isinstance(tc, dict) and 'name' in tc:
+                        tool_names.append(tc['name'])
+                    else:
+                        tool_names.append('unknown')
+                
+                logger.info(f"AI选择了工具: {tool_names}")
                 return "tools"  # 继续到工具执行
             else:
                 return "end"    # 结束对话

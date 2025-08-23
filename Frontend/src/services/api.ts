@@ -17,10 +17,10 @@ import type {
 class ResumeAPIService {
   private client: AxiosInstance
 
-  constructor(baseURL: string = '/api') {
+  constructor(baseURL: string = '/api/v1') {
     this.client = axios.create({
       baseURL,
-      timeout: 30000, // 30 seconds
+      timeout: 120000, // 2 minutes for AI processing
       headers: {
         'Content-Type': 'application/json',
       },
@@ -88,34 +88,57 @@ class ResumeAPIService {
    * 向线程发送消息
    */
   async sendMessage(threadId: string, request: ThreadChatRequest): Promise<ThreadChatResponse> {
-    const formData = new FormData()
-    formData.append('message', request.message)
+    // 检查是否有文件附件
+    const hasFiles = request.attachments && request.attachments.length > 0
     
-    if (request.command_hint) {
-      formData.append('command_hint', request.command_hint)
-    }
-    
-    if (request.metadata) {
-      formData.append('metadata', JSON.stringify(request.metadata))
-    }
-    
-    // 添加文件附件
-    if (request.attachments) {
-      request.attachments.forEach((file, index) => {
+    if (hasFiles) {
+      // 有文件时使用 FormData
+      const formData = new FormData()
+      formData.append('message', request.message)
+      
+      if (request.command_hint) {
+        formData.append('command_hint', request.command_hint)
+      }
+      
+      if (request.metadata) {
+        formData.append('metadata', JSON.stringify(request.metadata))
+      }
+      
+      // 添加文件附件
+      request.attachments!.forEach((file, index) => {
         formData.append(`attachments`, file)
       })
-    }
 
-    const response = await this.client.post<ThreadChatResponse>(
-      `/threads/${threadId}/chat`,
-      formData,
-      {
-        headers: {
-          'Content-Type': 'multipart/form-data',
-        },
+      const response = await this.client.post<ThreadChatResponse>(
+        `/threads/${threadId}/chat`,
+        formData,
+        {
+          headers: {
+            'Content-Type': 'multipart/form-data',
+          },
+        }
+      )
+      return response.data
+    } else {
+      // 没有文件时使用 JSON 格式
+      const jsonRequest = {
+        message: request.message,
+        command_hint: request.command_hint,
+        metadata: request.metadata,
+        attachments: undefined // 确保不发送空的附件数组
       }
-    )
-    return response.data
+
+      const response = await this.client.post<ThreadChatResponse>(
+        `/threads/${threadId}/chat`,
+        jsonRequest,
+        {
+          headers: {
+            'Content-Type': 'application/json',
+          },
+        }
+      )
+      return response.data
+    }
   }
 
   /**
@@ -280,7 +303,7 @@ class ResumeAPIService {
 }
 
 // 创建全局API实例
-export const api = new ResumeAPIService()
+export const api = new ResumeAPIService('/api/v1')
 
 // 导出类型，方便其他模块使用
 export type { ResumeAPIService }

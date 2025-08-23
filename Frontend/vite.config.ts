@@ -16,10 +16,25 @@ export default defineConfig({
       '/api/v1': {
         target: 'http://localhost:8000',
         changeOrigin: true,
+        timeout: 120000, // 2 minutes timeout for AI processing
+        proxyTimeout: 120000,
+        configure: (proxy, options) => {
+          proxy.on('error', (err, req, res) => {
+            console.log('proxy error', err);
+          });
+          proxy.on('proxyReq', (proxyReq, req, res) => {
+            console.log('Sending Request to the Target:', req.method, req.url);
+          });
+          proxy.on('proxyRes', (proxyRes, req, res) => {
+            console.log('Received Response from the Target:', proxyRes.statusCode, req.url);
+          });
+        }
       },
       '/api': {
         target: 'http://localhost:8000',
         changeOrigin: true,
+        timeout: 120000, // 2 minutes timeout
+        proxyTimeout: 120000,
         rewrite: (path) => path.replace(/^\/api/, ''),
       },
     },

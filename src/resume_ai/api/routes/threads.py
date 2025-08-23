@@ -1,6 +1,7 @@
 """Thread API routes for v1.2 compliant dialogue system."""
 
 import uuid
+import json
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
@@ -11,7 +12,7 @@ from fastapi import (
     BackgroundTasks,
     status
 )
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from ...core.logging import get_logger
@@ -30,7 +31,7 @@ from ...schemas.threads import (
     MessageAttachment,
     create_initial_thread_state
 )
-from ...workflows.thread_supervisor import ThreadSupervisor
+from ...workflows.modern_thread_supervisor import create_modern_thread_supervisor
 from ...services.thread_manager import ThreadManager, get_thread_manager
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -63,26 +64,18 @@ class ThreadConfirmRequestAPI(BaseModel):
     modifications: Optional[Dict[str, Any]] = Field(None, description="Specific modifications requested")
 
 
-# Global thread supervisor instance
-thread_supervisor: Optional[ThreadSupervisor] = None
-
-
-async def get_thread_supervisor() -> ThreadSupervisor:
-    """Get or create thread supervisor instance."""
-    global thread_supervisor
+async def get_thread_supervisor():
+    """Get thread-safe thread supervisor instance."""
+    checkpointer = await get_langgraph_checkpointer()
+    # Store removed - Thread API uses PostgresSaver only for persistence  
+    store = None
     
-    if thread_supervisor is None:
-        checkpointer = await get_langgraph_checkpointer()
-        # Store removed - Thread API uses PostgresSaver only for persistence
-        store = None
-        
-        thread_supervisor = ThreadSupervisor(
-            checkpointer=checkpointer,
-            store=store,
-            enable_human_in_loop=True
-        )
-    
-    return thread_supervisor
+    # Create new instance for thread safety instead of global singleton
+    return create_modern_thread_supervisor(
+        checkpointer=checkpointer,
+        store=store,
+        enable_human_in_loop=True
+    )
 
 
 @router.get("", response_model=Dict[str, Any])
@@ -229,14 +222,46 @@ async def chat_with_thread(
         # Get only assistant messages from the recent thread interaction
         response_messages = []
         for msg in all_messages:
-            if msg.get("role") == "assistant":
-                response_messages.append(msg)
+            # 处理不同格式的消息对象
+            is_assistant_message = False
+            if hasattr(msg, 'type') and msg.type == 'ai':
+                # LangChain AIMessage object
+                is_assistant_message = True
+            elif isinstance(msg, dict) and msg.get("role") == "assistant":
+                # 字典格式的消息
+                is_assistant_message = True
+            
+            if is_assistant_message:
+                # 将消息转换为ThreadMessage格式
+                if hasattr(msg, 'type') and msg.type == 'ai':
+                    # LangChain AIMessage - 转换为字典格式
+                    converted_msg = {
+                        "id": getattr(msg, 'id', str(uuid.uuid4())),
+                        "role": "assistant",
+                        "content": msg.content,
+                        "timestamp": datetime.utcnow().isoformat(),
+                        "worker_type": None,
+                        "command_type": None,
+                        "attachments": [],
+                        "metadata": getattr(msg, 'metadata', {}),
+                        "requires_user_input": False,
+                        "expected_input_type": None
+                    }
+                    response_messages.append(converted_msg)
+                else:
+                    # 已经是字典格式
+                    response_messages.append(msg)
         
         # Get the most recent assistant message for this response
         if response_messages:
             response_messages = response_messages[-1:]  # Only the latest assistant message
         
-        current_stage = result_state.get("current_stage", "initialized")
+        # 确保current_stage是有效的ThreadStage值
+        stage_value = result_state.get("current_stage", "initialized")
+        valid_stages = ["initialized", "waiting_for_resume", "parsing_resume", "analyzing_content", 
+                       "generating_suggestions", "waiting_for_approval", "applying_changes", 
+                       "finalizing", "completed", "failed", "paused"]
+        current_stage = stage_value if stage_value in valid_stages else "initialized"
         waiting_for_user = result_state.get("waiting_for_user", False)
         expected_input = result_state.get("expected_user_input")
         progress = result_state.get("progress_percentage", 0.0)
@@ -265,6 +290,98 @@ async def chat_with_thread(
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to process chat message: {str(e)}"
+        )
+
+
+@router.post("/{thread_id}/chat/stream")
+async def chat_with_thread_stream(
+    thread_id: str,
+    request: ThreadChatRequestAPI,
+    db_session: AsyncSession = Depends(get_database_session)
+):
+    """
+    Send message to thread with streaming response.
+    
+    Returns server-sent events for real-time AI response updates.
+    """
+    try:
+        logger.info(f"Starting streaming chat for thread {thread_id}")
+        
+        # Validate thread exists using ThreadManager
+        thread_manager = await get_thread_manager(db_session)
+        thread_record = await thread_manager.get_thread_record(thread_id)
+        if not thread_record or not thread_record.get("is_active", False):
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Thread not found or inactive"
+            )
+        
+        # Get thread supervisor
+        supervisor = await get_thread_supervisor()
+        
+        async def stream_generator():
+            """Generate server-sent events for streaming response"""
+            try:
+                # Send initial event
+                yield f"data: {json.dumps({'type': 'stream_started', 'thread_id': thread_id, 'timestamp': datetime.utcnow().isoformat()})}\n\n"
+                
+                # Process message with streaming
+                async for event in supervisor.stream_process_message(
+                    thread_id=thread_id,
+                    message=request.message,
+                    attachments=request.attachments or [],
+                    metadata=request.metadata or {}
+                ):
+                    # Format event as server-sent event
+                    event_data = {
+                        "type": "workflow_event",
+                        "data": event,
+                        "timestamp": datetime.utcnow().isoformat()
+                    }
+                    yield f"data: {json.dumps(event_data)}\n\n"
+                
+                # Update thread activity in database
+                try:
+                    final_state = await supervisor.get_thread_state(thread_id)
+                    await thread_manager.update_thread_activity(thread_id, final_state)
+                except Exception as e:
+                    logger.warning(f"Failed to update thread activity: {str(e)}")
+                
+                # Send completion event
+                completion_event = {
+                    "type": "stream_completed",
+                    "thread_id": thread_id,
+                    "timestamp": datetime.utcnow().isoformat()
+                }
+                yield f"data: {json.dumps(completion_event)}\n\n"
+                
+            except Exception as e:
+                logger.error(f"Streaming error for thread {thread_id}: {str(e)}")
+                error_event = {
+                    "type": "stream_error",
+                    "error": str(e),
+                    "timestamp": datetime.utcnow().isoformat()
+                }
+                yield f"data: {json.dumps(error_event)}\n\n"
+        
+        return StreamingResponse(
+            stream_generator(),
+            media_type="text/plain",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "Access-Control-Allow-Origin": "*",
+                "Access-Control-Allow-Headers": "*"
+            }
+        )
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Streaming setup failed for thread {thread_id}: {str(e)}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to setup streaming: {str(e)}"
         )
 
 
@@ -298,10 +415,17 @@ async def get_thread_status(
             limit=10
         )
         
+        # 确保current_stage是有效的ThreadStage值
+        stage_value = current_state.get("current_stage", "initialized")
+        valid_stages = ["initialized", "waiting_for_resume", "parsing_resume", "analyzing_content", 
+                       "generating_suggestions", "waiting_for_approval", "applying_changes", 
+                       "finalizing", "completed", "failed", "paused"]
+        current_stage = stage_value if stage_value in valid_stages else "initialized"
+        
         return ThreadStatusResponse(
             thread_id=thread_id,
             user_id=thread_record["user_id"],
-            current_stage=current_state.get("current_stage", "initialized"),
+            current_stage=current_stage,
             progress_percentage=current_state.get("progress_percentage", 0.0),
             waiting_for_user=current_state.get("waiting_for_user", False),
             expected_input=current_state.get("expected_user_input"),

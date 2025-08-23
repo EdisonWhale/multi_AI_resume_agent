@@ -61,14 +61,17 @@ export const Upload: React.FC = () => {
       const result = await createThread.mutateAsync({
         user_id: 'default_user',
         initial_message: '请帮我优化这份简历',
-        job_description: jobDescription || undefined,
-        resume_file: uploadState.resumeFile,
-        job_description_file: uploadState.jobDescriptionFile || undefined,
-        job_description_text: uploadState.jobDescriptionText || undefined
+        job_description: jobDescription || undefined
       })
 
-      // 导航到聊天页面
-      navigate(`/chat/${result.thread_id}`)
+      // 导航到聊天页面（带上文件信息）
+      navigate(`/chat/${result.thread_id}`, {
+        state: {
+          resumeFile: uploadState.resumeFile,
+          jobDescriptionFile: uploadState.jobDescriptionFile,
+          shouldSendInitialMessage: true
+        }
+      })
       
     } catch (error) {
       console.error('处理失败:', error)
@@ -78,13 +81,6 @@ export const Upload: React.FC = () => {
     }
   }
 
-  if (loadingTypes) {
-    return (
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <LoadingSpinner size="lg" text="加载中..." />
-      </div>
-    )
-  }
 
   const isProcessing = createThread.isPending || uploadState.isUploading
   const canStart = uploadState.resumeFile && !isProcessing
@@ -188,7 +184,7 @@ export const Upload: React.FC = () => {
               <div>
                 <h3 className="text-sm font-medium text-red-800">处理失败</h3>
                 <p className="text-sm text-red-600 mt-1">
-                  {typeof error === 'string' ? error : error?.message}
+                  {typeof error === 'string' ? error : error?.message || '发生未知错误'}
                 </p>
               </div>
             </div>

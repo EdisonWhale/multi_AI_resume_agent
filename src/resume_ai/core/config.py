@@ -31,14 +31,17 @@ class OpenAISettings(BaseSettings):
         default_factory=lambda: os.getenv("OPENAI_API_KEY", ""), 
         description="OpenAI API key - must be set via OPENAI_API_KEY environment variable"
     )
-    model: str = Field("gpt-4o", description="Default GPT model")
+    model: str = Field("gpt-5", description="Default GPT model")
     embedding_model: str = Field("text-embedding-3-large", description="Embedding model")
     max_tokens: int = Field(4096, description="Max tokens per request")
     temperature: float = Field(0.1, description="Sampling temperature")
+    timeout: float = Field(120.0, description="API timeout in seconds")
+    max_retries: int = Field(3, description="Max API retries")
     
     model_config = SettingsConfigDict(env_prefix="OPENAI_")
     
-    @validator("temperature")
+    @field_validator("temperature")
+    @classmethod
     def validate_temperature(cls, v: float) -> float:
         """Validate temperature is in valid range."""
         if not 0.0 <= v <= 2.0:
@@ -187,7 +190,8 @@ class Settings(BaseSettings):
         extra="ignore"
     )
     
-    @validator("log_level")
+    @field_validator("log_level")
+    @classmethod
     def validate_log_level(cls, v: str) -> str:
         """Validate log level."""
         valid_levels = ["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
