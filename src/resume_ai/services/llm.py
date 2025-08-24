@@ -1,4 +1,4 @@
-"""OpenAI LLM service with advanced features."""
+"""OpenAI LLM service with advanced features - Modern GPT-5 Responses API wrapper."""
 
 import asyncio
 import json
@@ -12,7 +12,6 @@ try:
     TIKTOKEN_AVAILABLE = True
 except ImportError:
     TIKTOKEN_AVAILABLE = False
-from openai import AsyncOpenAI, OpenAI
 from openai.types.chat import ChatCompletion
 from pydantic import BaseModel
 from tenacity import (
@@ -27,6 +26,13 @@ from ..core.logging import get_logger, log_llm_call
 from ..core.exceptions import ExternalServiceError
 
 logger = get_logger(__name__)
+
+# Import the modern OpenAI service
+try:
+    from .openai_service import get_openai_service
+    MODERN_SERVICE_AVAILABLE = True
+except ImportError:
+    MODERN_SERVICE_AVAILABLE = False
 
 
 class RateLimiter:
@@ -59,7 +65,7 @@ class TokenManager:
     """Token counting and management utilities."""
     
     @staticmethod
-    def count_tokens(text: str, model: str = "gpt-4o") -> int:
+    def count_tokens(text: str, model: str = "gpt-5") -> int:
         """Count tokens in text for given model."""
         if not TIKTOKEN_AVAILABLE:
             # Rough estimation: ~4 chars per token
@@ -77,18 +83,23 @@ class TokenManager:
     def estimate_cost(
         prompt_tokens: int,
         completion_tokens: int,
-        model: str = "gpt-4o"
+        model: str = "gpt-5"
     ) -> float:
         """Estimate cost in USD for given token counts."""
-        # Pricing as of 2024 (per 1M tokens)
+        # Modern model pricing (per 1M tokens)
         pricing = {
-            "gpt-4o": {"input": 2.50, "output": 10.00},
-            "gpt-4o-mini": {"input": 0.15, "output": 0.60},
-            "gpt-4-turbo": {"input": 10.00, "output": 30.00},
-            "gpt-4": {"input": 30.00, "output": 60.00},
+            "gpt-5": {"input": 5.00, "output": 15.00},  # GPT-5 pricing
+            "o3": {"input": 8.00, "output": 24.00},     # O3 pricing
         }
         
-        model_pricing = pricing.get(model, pricing["gpt-4o"])
+        # Only support modern models - no fallback to old models
+        if model not in pricing:
+            raise ExternalServiceError(
+                message=f"Model {model} not supported. Only GPT-5 and O3 models are supported.",
+                error_code="UNSUPPORTED_MODEL"
+            )
+        
+        model_pricing = pricing[model]
         
         prompt_cost = (prompt_tokens / 1_000_000) * model_pricing["input"]
         completion_cost = (completion_tokens / 1_000_000) * model_pricing["output"]
@@ -102,7 +113,7 @@ class OpenAIService:
     def __init__(
         self,
         api_key: Optional[str] = None,
-        model: str = "gpt-4o",
+        model: str = None,  # Will read from settings instead of hardcoding
         temperature: float = 0.1,
         max_tokens: int = 1000,
         timeout: int = 30,
@@ -110,24 +121,13 @@ class OpenAIService:
         rate_limit_rpm: int = 60
     ):
         self.api_key = api_key or settings.openai.api_key
-        self.model = model
+        self.model = model or settings.openai.model  # Read from settings
         self.temperature = temperature
         self.max_tokens = max_tokens
         self.timeout = timeout
         self.max_retries = max_retries
         
-        # Initialize clients
-        self.client = OpenAI(
-            api_key=self.api_key,
-            timeout=self.timeout,
-            max_retries=self.max_retries
-        )
-        
-        self.async_client = AsyncOpenAI(
-            api_key=self.api_key,
-            timeout=self.timeout,
-            max_retries=self.max_retries
-        )
+        # Only use modern Responses API service - no legacy clients
         
         # Rate limiting
         self.rate_limiter = RateLimiter(max_requests=rate_limit_rpm, time_window=60)
@@ -135,7 +135,95 @@ class OpenAIService:
         # Token management
         self.token_manager = TokenManager()
         
+        # Initialize modern Responses API service (REQUIRED - no fallbacks)
+        if not MODERN_SERVICE_AVAILABLE:
+            raise ExternalServiceError(
+                message="Modern OpenAI Responses service not available - completions API not supported",
+                error_code="RESPONSES_API_REQUIRED"
+            )
+        
+        try:
+            self._modern_service = get_openai_service()
+            logger.info("Modern OpenAI Responses service initialized", model=self.model)
+        except Exception as e:
+            logger.error(f"Failed to initialize modern Responses service: {e}")
+            raise ExternalServiceError(
+                message="Failed to initialize modern Responses service",
+                error_code="RESPONSES_SERVICE_INIT_ERROR"
+            ) from e
+        
         logger.info("OpenAI service initialized", model=self.model)
+    
+    async def _make_modern_completion_request(self, messages: List[Dict[str, str]], **kwargs):
+        """Make completion request using modern Responses API"""
+        try:
+            # Convert messages to OpenAI format
+            input_messages = []
+            for msg in messages:
+                input_messages.append({
+                    "role": msg.get("role", "user"),
+                    "content": msg.get("content", "")
+                })
+            
+            # Extract response format for structured output
+            response_format = kwargs.get("response_format")
+            structured_format = None
+            if response_format and hasattr(response_format, "__bases__"):
+                # Convert Pydantic model to JSON schema
+                structured_format = {
+                    "type": "json_schema",
+                    "json_schema": {
+                        "name": response_format.__name__,
+                        "schema": response_format.model_json_schema()
+                    }
+                }
+            
+            # Call modern service
+            response_data = await self._modern_service.create_response(
+                model=self.model,
+                input_messages=input_messages,
+                response_format=structured_format,
+                temperature=self.temperature,
+                max_tokens=self.max_tokens,
+                **{k: v for k, v in kwargs.items() if k not in ['response_format']}
+            )
+            
+            # Convert back to ChatCompletion-like format for compatibility
+            return self._convert_modern_response_to_completion(response_data)
+            
+        except Exception as e:
+            logger.error(f"Modern completion request failed: {e}")
+            raise
+    
+    def _convert_modern_response_to_completion(self, response_data: Dict[str, Any]):
+        """Convert modern service response to ChatCompletion format for compatibility"""
+        class ResponsesCompletion:
+            def __init__(self, response_data):
+                self.id = response_data.get("id", "responses_completion")
+                self.model = response_data.get("model", "gpt-5")
+                self.choices = [ResponsesChoice(response_data)]
+                self.usage = ResponsesUsage(response_data.get("usage", {}))
+        
+        class ResponsesChoice:
+            def __init__(self, response_data):
+                self.message = ResponsesMessage(response_data)
+        
+        class ResponsesMessage:
+            def __init__(self, response_data):
+                self.content = response_data.get("output_text", "")
+                self.tool_calls = response_data.get("tool_calls", [])
+                # For structured outputs
+                structured = response_data.get("structured_output")
+                if structured:
+                    self.parsed = structured
+        
+        class ResponsesUsage:
+            def __init__(self, usage_data):
+                self.prompt_tokens = usage_data.get("input_tokens", 0)
+                self.completion_tokens = usage_data.get("output_tokens", 0)
+                self.total_tokens = usage_data.get("total_tokens", 0)
+        
+        return ResponsesCompletion(response_data)
     
     @retry(
         wait=wait_random_exponential(min=1, max=60),
@@ -147,61 +235,26 @@ class OpenAIService:
         messages: List[Dict[str, str]],
         **kwargs
     ) -> ChatCompletion:
-        """Make completion request with retry logic."""
+        """Make completion request using ONLY modern Responses API - NO fallbacks."""
         self.rate_limiter.acquire()
         
-        # Merge default parameters
-        params = {
-            "model": self.model,
-            "messages": messages,
-            "temperature": self.temperature,
-            "max_tokens": self.max_tokens,
-            **kwargs
-        }
-        
-        start_time = time.time()
+        # ONLY use modern Responses API service - no fallbacks allowed
+        if not self._modern_service:
+            raise ExternalServiceError(
+                message="Modern Responses API service not available - completions API not supported",
+                error_code="RESPONSES_API_REQUIRED"
+            )
         
         try:
-            # Use parse() method for structured output with Pydantic models
-            if "response_format" in params and hasattr(params["response_format"], "__bases__"):
-                # This is a Pydantic model class, use parse()
-                response = self.client.chat.completions.parse(**params)
-            else:
-                # Regular completion
-                response = self.client.chat.completions.create(**params)
-            
-            # Log the call
-            duration_ms = int((time.time() - start_time) * 1000)
-            usage = response.usage
-            
-            if usage:
-                cost = self.token_manager.estimate_cost(
-                    usage.prompt_tokens,
-                    usage.completion_tokens,
-                    self.model
-                )
-                
-                log_llm_call(
-                    logger=logger,
-                    model=self.model,
-                    prompt_tokens=usage.prompt_tokens,
-                    completion_tokens=usage.completion_tokens,
-                    cost=cost,
-                    duration_ms=duration_ms
-                )
-            
+            # Convert to async call for modern service
+            import asyncio
+            response = asyncio.run(self._make_modern_completion_request(messages, **kwargs))
             return response
-            
         except Exception as e:
-            logger.error(
-                "LLM request failed",
-                model=self.model,
-                error=str(e),
-                duration_ms=int((time.time() - start_time) * 1000)
-            )
+            logger.error(f"Modern Responses API failed: {e}")
             raise ExternalServiceError(
-                message=f"OpenAI API call failed: {str(e)}",
-                error_code="OPENAI_API_ERROR",
+                message=f"Responses API call failed: {str(e)}",
+                error_code="RESPONSES_API_ERROR",
                 details={"model": self.model, "error": str(e)}
             ) from e
     
@@ -215,60 +268,22 @@ class OpenAIService:
         messages: List[Dict[str, str]],
         **kwargs
     ) -> ChatCompletion:
-        """Make async completion request with retry logic."""
-        # Note: Rate limiting in async context would need more sophisticated implementation
-        
-        params = {
-            "model": self.model,
-            "messages": messages,
-            "temperature": self.temperature,
-            "max_tokens": self.max_tokens,
-            **kwargs
-        }
-        
-        start_time = time.time()
+        """Make async completion request using ONLY modern Responses API - NO fallbacks."""
+        # ONLY use modern Responses API service - no fallbacks allowed
+        if not self._modern_service:
+            raise ExternalServiceError(
+                message="Modern Responses API service not available - completions API not supported",
+                error_code="RESPONSES_API_REQUIRED"
+            )
         
         try:
-            # Use parse() method for structured output with Pydantic models
-            if "response_format" in params and hasattr(params["response_format"], "__bases__"):
-                # This is a Pydantic model class, use parse()
-                response = await self.async_client.chat.completions.parse(**params)
-            else:
-                # Regular completion
-                response = await self.async_client.chat.completions.create(**params)
-            
-            # Log the call
-            duration_ms = int((time.time() - start_time) * 1000)
-            usage = response.usage
-            
-            if usage:
-                cost = self.token_manager.estimate_cost(
-                    usage.prompt_tokens,
-                    usage.completion_tokens,
-                    self.model
-                )
-                
-                log_llm_call(
-                    logger=logger,
-                    model=self.model,
-                    prompt_tokens=usage.prompt_tokens,
-                    completion_tokens=usage.completion_tokens,
-                    cost=cost,
-                    duration_ms=duration_ms
-                )
-            
+            response = await self._make_modern_completion_request(messages, **kwargs)
             return response
-            
         except Exception as e:
-            logger.error(
-                "Async LLM request failed",
-                model=self.model,
-                error=str(e),
-                duration_ms=int((time.time() - start_time) * 1000)
-            )
+            logger.error(f"Modern async Responses API failed: {e}")
             raise ExternalServiceError(
-                message=f"OpenAI API call failed: {str(e)}",
-                error_code="OPENAI_API_ERROR",
+                message=f"Async Responses API call failed: {str(e)}",
+                error_code="RESPONSES_API_ERROR",
                 details={"model": self.model, "error": str(e)}
             ) from e
     

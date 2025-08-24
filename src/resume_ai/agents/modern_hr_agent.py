@@ -215,7 +215,7 @@ Approach this as if you're reviewing this resume for an actual position and need
                 "critique_depth": depth,
                 "target_role": target_role or "general",
                 "tokens_used": response.get("usage", {}).get("total_tokens", 0),
-                "processing_time": datetime.now(datetime.UTC).isoformat(),
+                "processing_time": datetime.now().isoformat(),
                 "resume_length": len(resume_content)
             }
             

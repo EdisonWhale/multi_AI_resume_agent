@@ -1,4 +1,7 @@
-"""Thread schemas for v1.2 compliant dialogue system."""
+"""
+Thread schemas for v1.2 compliant dialogue system.
+Updated to follow LangGraph official recommendations for context management.
+"""
 
 import uuid
 from datetime import datetime
@@ -8,16 +11,24 @@ from typing_extensions import TypedDict
 
 from pydantic import BaseModel, Field, validator
 
-# Import LangGraph reducers for proper state management
+# Import LangGraph reducers and official message types
 try:
     from operator import add
     from langgraph.graph.message import add_messages
+    from langgraph.graph import MessagesState
+    from langchain_core.messages import BaseMessage, HumanMessage, AIMessage, SystemMessage, ToolMessage
 except ImportError:
     # Fallback if LangGraph not available
     def add_messages(x: list, y: list) -> list:
         return x + y
     def add(x: list, y: list) -> list:
         return x + y
+    
+    # Fallback message types
+    class BaseMessage:
+        pass
+    class MessagesState(TypedDict):
+        messages: Annotated[List[BaseMessage], add_messages]
 
 
 class ThreadStage(str, Enum):
@@ -99,13 +110,13 @@ class WorkerState(BaseModel):
     total_executions: int = Field(0, description="Total number of executions")
 
 
-# v1.2 ThreadState schema - must be TypedDict for LangGraph compatibility
-class ThreadState(TypedDict, total=False):
+# v1.2 ThreadState schema - Updated to follow LangGraph official recommendations
+class ThreadState(MessagesState):
     """
-    v1.2 ThreadState schema for LangGraph.
+    v1.2 ThreadState schema for LangGraph following official recommendations.
     
-    Simplified, PostgreSQL-only state management.
-    Compatible with LangGraph v0.6 type requirements with proper reducers.
+    Extends MessagesState for proper message handling with LangChain message types.
+    Uses official LangGraph patterns for context management.
     """
     # Core identifiers
     thread_id: str
@@ -122,27 +133,32 @@ class ThreadState(TypedDict, total=False):
     interrupt_reason: Optional[str]
     pending_approval: Optional[Dict[str, Any]]
     
-    # Message history - Using reducer for proper LangGraph v0.6 support
-    messages: Annotated[List[Dict[str, Any]], add_messages]  # Simplified message format
-    assistant_messages: Annotated[List[Dict[str, Any]], add_messages]  # Recent assistant responses for API
+    # Document references (following LangGraph recommendation to externalize large content)
+    document_refs: Annotated[List[Dict[str, Any]], add]  # External document references
+    large_content_refs: Dict[str, str]  # Map of content_id -> storage_location
     
-    # Resume content and optimization
-    original_resume: Optional[Dict[str, Any]]
-    current_resume: Optional[Dict[str, Any]]
-    final_resume: Optional[Dict[str, Any]]
-    job_description: Optional[str]
+    # Resume content references (externalized following LangGraph recommendations)
+    original_resume_ref: Optional[str]  # Reference to externalized resume
+    current_resume_ref: Optional[str]   # Reference to current resume version  
+    final_resume_ref: Optional[str]     # Reference to final resume
+    job_description_ref: Optional[str]  # Reference to externalized job description
     
-    # ATS optimization data
+    # ATS optimization data (lightweight references)
     ats_score: Optional[float]
-    ats_feedback: Optional[Dict[str, Any]]
+    ats_feedback_ref: Optional[str]  # Reference to externalized feedback
     optimization_suggestions: Annotated[List[Dict[str, Any]], add]  # Using reducer
     applied_changes: Annotated[List[Dict[str, Any]], add]  # Using reducer
     
-    # Worker states - Simplified to avoid complex object serialization
-    active_worker: Optional[str]  # Simplified from enum to string
-    worker_states: Dict[str, Dict[str, Any]]  # Simplified worker state structure
-    last_command: Optional[str]  # Simplified from enum to string
-    command_history: Annotated[List[Dict[str, Any]], add]  # Using reducer
+    # Tool execution tracking (following ToolNode pattern)
+    active_tools: List[str]  # Currently executing tools
+    tool_results: Annotated[List[Dict[str, Any]], add]  # Tool execution results
+    failed_tool_calls: Annotated[List[Dict[str, Any]], add]  # Failed tool executions
+    
+    # Worker states - Simplified for official ToolNode integration
+    active_worker: Optional[str]
+    worker_states: Dict[str, Dict[str, Any]]
+    last_command: Optional[str]
+    command_history: Annotated[List[Dict[str, Any]], add]
     
     # User preferences and configuration
     user_preferences: Dict[str, Any]
@@ -248,20 +264,15 @@ def create_initial_thread_state(
             "total_executions": 0
         }
     
-    # Create initial message in simplified format
-    initial_message = {
-        "id": str(uuid.uuid4()),
-        "role": MessageRole.SYSTEM.value,
-        "content": "线程已初始化，等待用户上传简历或发送消息开始优化流程",
-        "timestamp": now_iso,
-        "metadata": {"source": "initialization"},
-        "worker_type": None,
-        "command_type": None,
-        "attachments": [],
-        "requires_user_input": False,
-        "expected_input_type": None
-    }
-    
+    # Create initial system message using LangChain types
+    initial_langchain_message = create_langchain_system_message(
+        content="线程已初始化，等待用户上传简历或发送消息开始优化流程",
+        metadata={
+            "source": "initialization",
+            "timestamp": now_iso
+        }
+    )
+
     return ThreadState(
         # Core identifiers
         thread_id=thread_id,
@@ -278,23 +289,31 @@ def create_initial_thread_state(
         interrupt_reason=None,
         pending_approval=None,
         
-        # Messages - simplified format for serialization
-        messages=[initial_message],
-        assistant_messages=[],
+        # Messages - Using LangChain message types (MessagesState)
+        messages=[initial_langchain_message],
         
-        # Resume data
-        original_resume=None,
-        current_resume=None,
-        final_resume=None,
-        job_description=job_description,
+        # Document references (LangGraph official pattern)
+        document_refs=[],
+        large_content_refs={},
         
-        # ATS data
+        # Resume content references (externalized)
+        original_resume_ref=None,
+        current_resume_ref=None,
+        final_resume_ref=None,
+        job_description_ref=None,
+        
+        # ATS optimization data (lightweight references)
         ats_score=None,
-        ats_feedback=None,
+        ats_feedback_ref=None,
         optimization_suggestions=[],
         applied_changes=[],
         
-        # Worker management - simplified
+        # Tool execution tracking (ToolNode pattern)
+        active_tools=[],
+        tool_results=[],
+        failed_tool_calls=[],
+        
+        # Worker management - simplified for ToolNode integration
         active_worker=None,
         worker_states=worker_states,
         last_command=None,
@@ -379,3 +398,84 @@ def create_supervisor_message(
         "requires_user_input": False,
         "expected_input_type": None
     }
+
+
+# LangGraph Official Message Creation Functions (LangChain Standard Types)
+def create_langchain_human_message(
+    content: str,
+    metadata: Optional[Dict[str, Any]] = None
+) -> HumanMessage:
+    """Create a HumanMessage using official LangChain types for LangGraph."""
+    additional_kwargs = {}
+    if metadata:
+        additional_kwargs["metadata"] = metadata
+        
+    return HumanMessage(
+        content=content,
+        additional_kwargs=additional_kwargs,
+        id=str(uuid.uuid4())
+    )
+
+
+def create_langchain_ai_message(
+    content: str,
+    tool_calls: Optional[List[Dict[str, Any]]] = None,
+    metadata: Optional[Dict[str, Any]] = None
+) -> AIMessage:
+    """Create an AIMessage using official LangChain types for LangGraph."""
+    additional_kwargs = {}
+    if metadata:
+        additional_kwargs["metadata"] = metadata
+    
+    # Format tool calls for LangChain
+    formatted_tool_calls = []
+    if tool_calls:
+        for tool_call in tool_calls:
+            formatted_tool_calls.append({
+                "id": tool_call.get("id", str(uuid.uuid4())),
+                "name": tool_call.get("name"),
+                "args": tool_call.get("args", {})
+            })
+        
+    return AIMessage(
+        content=content,
+        additional_kwargs=additional_kwargs,
+        tool_calls=formatted_tool_calls if formatted_tool_calls else [],
+        id=str(uuid.uuid4())
+    )
+
+
+def create_langchain_tool_message(
+    content: str,
+    tool_call_id: str,
+    name: Optional[str] = None,
+    metadata: Optional[Dict[str, Any]] = None
+) -> ToolMessage:
+    """Create a ToolMessage using official LangChain types for LangGraph."""
+    additional_kwargs = {}
+    if metadata:
+        additional_kwargs["metadata"] = metadata
+        
+    return ToolMessage(
+        content=content,
+        tool_call_id=tool_call_id,
+        name=name,
+        additional_kwargs=additional_kwargs,
+        id=str(uuid.uuid4())
+    )
+
+
+def create_langchain_system_message(
+    content: str,
+    metadata: Optional[Dict[str, Any]] = None
+) -> SystemMessage:
+    """Create a SystemMessage using official LangChain types for LangGraph."""
+    additional_kwargs = {}
+    if metadata:
+        additional_kwargs["metadata"] = metadata
+        
+    return SystemMessage(
+        content=content,
+        additional_kwargs=additional_kwargs,
+        id=str(uuid.uuid4())
+    )

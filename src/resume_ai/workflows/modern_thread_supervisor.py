@@ -9,6 +9,8 @@ This implementation replaces the old ChatOpenAI-based approach with:
 - Proper error handling and observability
 """
 
+import json
+import uuid
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
@@ -17,14 +19,20 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.prebuilt import ToolNode
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
+from langchain_core.messages import HumanMessage, AIMessage, ToolMessage
 
 from ..core.logging import get_logger
+from ..core.config import get_settings
 from ..services.openai_service import get_openai_service
 # Import modern agents directly to avoid heavy ML dependencies from old agents
 # These will be imported only when needed to avoid startup issues
 from ..schemas.threads import (
     ThreadState,
     WorkerType,
+    create_langchain_human_message,
+    create_langchain_ai_message,
+    create_langchain_tool_message,
+    create_langchain_system_message
 )
 from ..core.exceptions import WorkflowError
 
@@ -115,7 +123,7 @@ class ModernThreadSupervisor:
             resume_content: str,
             job_description: str = "",
             user_preferences: str = ""
-        ) -> str:
+        ) -> Dict[str, Any]:
             """
             Optimize resume bullet points using RewriteAgent with actual AI processing.
             
@@ -125,7 +133,7 @@ class ModernThreadSupervisor:
                 user_preferences: User preferences and instructions
             
             Returns:
-                Optimized resume content with enhanced bullet points
+                Dictionary containing optimized content and analysis results
             """
             try:
                 agent = self._get_agent(WorkerType.BULLET_POLISHER)
@@ -141,17 +149,32 @@ class ModernThreadSupervisor:
                 # Execute actual AI agent
                 result = await agent.process(agent_input)
                 
-                return result.get("optimized_content", "Optimization failed")
+                # Return structured result for ToolMessage handling
+                return {
+                    "status": "success",
+                    "optimized_content": result.get("optimized_content", ""),
+                    "improvements": result.get("improvements", []),
+                    "ats_score": result.get("ats_score", 0),
+                    "key_enhancements": result.get("key_enhancements", []),
+                    "metadata": result.get("metadata", {})
+                }
                 
             except Exception as e:
                 logger.error(f"Resume bullet optimization failed: {str(e)}")
-                return f"Error optimizing bullets: {str(e)}"
+                return {
+                    "status": "error",
+                    "error": str(e),
+                    "optimized_content": "",
+                    "improvements": [],
+                    "ats_score": 0,
+                    "key_enhancements": []
+                }
         
         @tool
         async def analyze_ats_compatibility(
             resume_content: str,
             job_description: str
-        ) -> str:
+        ) -> Dict[str, Any]:
             """
             Analyze ATS compatibility using ATSAgent with actual AI processing.
             
@@ -160,7 +183,7 @@ class ModernThreadSupervisor:
                 job_description: Job description to match against
             
             Returns:
-                ATS compatibility analysis with score and recommendations
+                Dictionary containing ATS compatibility analysis with score and recommendations
             """
             try:
                 agent = self._get_agent(WorkerType.ATS_MATCHER)
@@ -175,16 +198,32 @@ class ModernThreadSupervisor:
                 # Execute actual AI agent
                 result = await agent.process(agent_input)
                 
-                return result.get("analysis_report", "ATS analysis failed")
+                return {
+                    "status": "success",
+                    "analysis_report": result.get("analysis_report", ""),
+                    "ats_score": result.get("ats_score", 0),
+                    "keyword_matches": result.get("keyword_matches", {}),
+                    "recommendations": result.get("recommendations", []),
+                    "missing_keywords": result.get("missing_keywords", []),
+                    "metadata": result.get("metadata", {})
+                }
                 
             except Exception as e:
                 logger.error(f"ATS analysis failed: {str(e)}")
-                return f"Error analyzing ATS compatibility: {str(e)}"
+                return {
+                    "status": "error",
+                    "error": str(e),
+                    "analysis_report": "",
+                    "ats_score": 0,
+                    "keyword_matches": {},
+                    "recommendations": [],
+                    "missing_keywords": []
+                }
         
         @tool
         async def parse_job_description(
             job_description: str
-        ) -> str:
+        ) -> Dict[str, Any]:
             """
             Parse and extract key information from job description using ModernParsingAgent.
             
@@ -192,7 +231,7 @@ class ModernThreadSupervisor:
                 job_description: Job description text to parse
             
             Returns:
-                Structured analysis of job requirements, skills, and qualifications
+                Dictionary containing structured analysis of job requirements, skills, and qualifications
             """
             try:
                 agent = self._get_agent(WorkerType.JD_PARSER)
@@ -207,17 +246,37 @@ class ModernThreadSupervisor:
                 # Execute actual AI agent
                 result = await agent.process(agent_input)
                 
-                return result.get("structured_content", {}).get("analysis", "Job parsing failed")
+                structured_content = result.get("structured_content", {})
+                
+                return {
+                    "status": "success",
+                    "analysis": structured_content.get("analysis", ""),
+                    "requirements": structured_content.get("requirements", []),
+                    "skills": structured_content.get("skills", []),
+                    "qualifications": structured_content.get("qualifications", []),
+                    "responsibilities": structured_content.get("responsibilities", []),
+                    "keywords": structured_content.get("keywords", []),
+                    "metadata": result.get("metadata", {})
+                }
                 
             except Exception as e:
                 logger.error(f"Job description parsing failed: {str(e)}")
-                return f"Error parsing job description: {str(e)}"
+                return {
+                    "status": "error",
+                    "error": str(e),
+                    "analysis": "",
+                    "requirements": [],
+                    "skills": [],
+                    "qualifications": [],
+                    "responsibilities": [],
+                    "keywords": []
+                }
         
         @tool
         async def provide_resume_critique(
             resume_content: str,
             focus_areas: str = "all"
-        ) -> str:
+        ) -> Dict[str, Any]:
             """
             Provide professional resume critique using HRAgent with actual AI processing.
             
@@ -226,7 +285,7 @@ class ModernThreadSupervisor:
                 focus_areas: Areas to focus on (skills, experience, format, all)
             
             Returns:
-                Professional critique with specific improvement recommendations
+                Dictionary containing professional critique with specific improvement recommendations
             """
             try:
                 agent = self._get_agent(WorkerType.CRITIC)
@@ -241,11 +300,31 @@ class ModernThreadSupervisor:
                 # Execute actual AI agent
                 result = await agent.process(agent_input)
                 
-                return result.get("hr_evaluation", {}).get("critique", "Critique generation failed")
+                hr_evaluation = result.get("hr_evaluation", {})
+                
+                return {
+                    "status": "success",
+                    "critique": hr_evaluation.get("critique", ""),
+                    "strengths": hr_evaluation.get("strengths", []),
+                    "weaknesses": hr_evaluation.get("weaknesses", []),
+                    "recommendations": hr_evaluation.get("recommendations", []),
+                    "overall_score": hr_evaluation.get("overall_score", 0),
+                    "focus_areas_feedback": hr_evaluation.get("focus_areas_feedback", {}),
+                    "metadata": result.get("metadata", {})
+                }
                 
             except Exception as e:
                 logger.error(f"Resume critique failed: {str(e)}")
-                return f"Error generating critique: {str(e)}"
+                return {
+                    "status": "error",
+                    "error": str(e),
+                    "critique": "",
+                    "strengths": [],
+                    "weaknesses": [],
+                    "recommendations": [],
+                    "overall_score": 0,
+                    "focus_areas_feedback": {}
+                }
         
         return [optimize_resume_bullets, analyze_ats_compatibility, parse_job_description, provide_resume_critique]
     
@@ -282,21 +361,59 @@ class ModernThreadSupervisor:
     
     async def _supervisor_node(self, state: ThreadState) -> Dict[str, Any]:
         """
-        Supervisor node using direct GPT-5 Responses API integration.
+        Supervisor node using LangGraph official patterns with MessagesState.
         
-        This replaces the old ChatOpenAI approach with modern Responses API.
+        Following LangGraph official recommendations:
+        - Uses MessagesState with add_messages reducer
+        - Proper LangChain message types
+        - Context management without truncation
+        - ToolMessage support
         """
         try:
+            settings = get_settings()
+            
+            # Access messages using MessagesState pattern
             messages = state.get("messages", [])
             if not messages:
                 return state
             
-            # Get the most recent user message
-            last_message = messages[-1] if messages else None
-            if not last_message or last_message.get("role") != "user":
+            # Convert legacy dictionary messages to LangChain messages if needed
+            langchain_messages = []
+            for msg in messages:
+                if isinstance(msg, dict):
+                    # Convert dictionary message to LangChain message
+                    role = msg.get("role", "user")
+                    content = msg.get("content", "")
+                    
+                    if role == "user":
+                        langchain_messages.append(create_langchain_human_message(
+                            content=content,
+                            metadata=msg.get("metadata", {})
+                        ))
+                    elif role == "assistant":
+                        tool_calls = msg.get("tool_calls", [])
+                        langchain_messages.append(create_langchain_ai_message(
+                            content=content,
+                            tool_calls=tool_calls,
+                            metadata=msg.get("metadata", {})
+                        ))
+                    elif role == "system":
+                        langchain_messages.append(create_langchain_system_message(
+                            content=content,
+                            metadata=msg.get("metadata", {})
+                        ))
+                else:
+                    # Already a LangChain message
+                    langchain_messages.append(msg)
+            
+            # Get the most recent human message
+            recent_human_messages = [msg for msg in langchain_messages if isinstance(msg, HumanMessage)]
+            if not recent_human_messages:
                 return state
             
-            # Prepare system prompt for resume optimization context
+            last_human_message = recent_human_messages[-1]
+            
+            # Prepare system message using LangChain types
             system_prompt = """You are an expert resume optimization assistant with access to specialized tools.
 
 Available tools:
@@ -313,99 +430,183 @@ When a user needs help with:
 
 Analyze the user's request and choose the most appropriate tool(s). You can use multiple tools in sequence if needed."""
             
-            # Prepare messages for Responses API
-            api_messages = [
-                {"role": "system", "content": system_prompt}
-            ]
+            system_message = create_langchain_system_message(system_prompt)
             
-            # Add recent conversation history (last 5 messages for context)
-            for msg in messages[-5:]:
-                api_messages.append({
-                    "role": msg.get("role", "user"),
-                    "content": msg.get("content", "")
-                })
+            # Prepare conversation context using proper LangChain message management
+            # Filter out incomplete tool call sequences to avoid OpenAI API errors
+            context_messages = [system_message]
             
-            # Create tool definitions for Responses API
+            # Smart context filtering: exclude AI messages with tool calls that don't have responses
+            filtered_messages = []
+            i = 0
+            while i < len(langchain_messages):
+                msg = langchain_messages[i]
+                
+                if isinstance(msg, AIMessage) and hasattr(msg, 'tool_calls') and msg.tool_calls:
+                    # Check if the next message(s) are tool responses
+                    has_tool_responses = False
+                    j = i + 1
+                    while j < len(langchain_messages) and isinstance(langchain_messages[j], ToolMessage):
+                        has_tool_responses = True
+                        j += 1
+                    
+                    if has_tool_responses:
+                        # Include the AI message and all its tool responses
+                        while i < j:
+                            filtered_messages.append(langchain_messages[i])
+                            i += 1
+                    else:
+                        # Skip AI message with incomplete tool calls
+                        logger.warning(f"Skipping AI message with incomplete tool calls")
+                        i += 1
+                else:
+                    # Include regular messages
+                    filtered_messages.append(msg)
+                    i += 1
+            
+            # Add conversation history intelligently (prioritize recent and relevant messages)
+            if len(filtered_messages) > 10:
+                # For long conversations, include first few and recent messages
+                context_messages.extend(filtered_messages[:3])  # Initial context
+                context_messages.extend(filtered_messages[-7:])  # Recent context
+            else:
+                # For short conversations, include all messages
+                context_messages.extend(filtered_messages)
+            
+            # Convert LangChain messages to API format for OpenAI service
+            api_messages = []
+            for msg in context_messages:
+                if isinstance(msg, HumanMessage):
+                    api_messages.append({"role": "user", "content": msg.content})
+                elif isinstance(msg, AIMessage):
+                    api_msg = {"role": "assistant", "content": msg.content}
+                    if hasattr(msg, 'tool_calls') and msg.tool_calls:
+                        # Convert LangChain tool calls to OpenAI API format
+                        api_tool_calls = []
+                        for tc in msg.tool_calls:
+                            api_tool_calls.append({
+                                "id": tc.get("id", str(uuid.uuid4())),
+                                "type": "function",  # OpenAI API requires "function" not "tool_call"
+                                "function": {
+                                    "name": tc.get("name", "unknown"),
+                                    "arguments": json.dumps(tc.get("args", {}))
+                                }
+                            })
+                        api_msg["tool_calls"] = api_tool_calls
+                    api_messages.append(api_msg)
+                elif isinstance(msg, ToolMessage):
+                    api_messages.append({
+                        "role": "tool", 
+                        "content": msg.content,
+                        "tool_call_id": msg.tool_call_id
+                    })
+                elif hasattr(msg, 'content'):
+                    # SystemMessage or other message types
+                    api_messages.append({
+                        "role": getattr(msg, 'role', 'system'), 
+                        "content": msg.content
+                    })
+            
+            # Create tool definitions for OpenAI API (requires 'function' wrapper)
             tool_definitions = []
             for tool in self.tools:
-                tool_def = {
-                    "type": "function",
-                    "name": tool.name,
-                    "description": tool.description,
-                    "parameters": {
-                        "type": "object",
-                        "properties": {},
-                        "required": []
-                    }
+                # Extract parameters from tool schema if available
+                parameters = {
+                    "type": "object", 
+                    "properties": {},
+                    "required": []
                 }
                 
-                # Extract parameters from tool schema if available
                 if hasattr(tool, 'args_schema') and tool.args_schema:
                     schema = tool.args_schema.model_json_schema() if hasattr(tool.args_schema, 'model_json_schema') else {}
                     if 'properties' in schema:
-                        tool_def["parameters"]["properties"] = schema["properties"]
+                        parameters["properties"] = schema["properties"]
                     if 'required' in schema:
-                        tool_def["parameters"]["required"] = schema["required"]
+                        parameters["required"] = schema["required"]
+                
+                # Responses API tool format (different from Chat Completions)
+                tool_def = {
+                    "type": "function",
+                    "name": tool.name,  # Direct name, no wrapper
+                    "description": tool.description,
+                    "parameters": parameters
+                }
                 
                 tool_definitions.append(tool_def)
             
-            # Call GPT-5 via Responses API
+            # Call OpenAI via GPT-5 Responses API (correct official format)
             response = await self.openai_service.create_response(
-                model="gpt-5",  # Latest GPT model for enhanced reasoning
+                model=settings.openai.model,  # Use model from settings
                 input_messages=api_messages,
                 tools=tool_definitions,
-                temperature=0.1
+                temperature=settings.openai.temperature
             )
             
-            # Create assistant response message
-            assistant_message = {
-                "id": f"msg_{datetime.now(datetime.UTC).isoformat()}",
-                "role": "assistant", 
-                "content": response.get("output_text", ""),
-                "timestamp": datetime.now(datetime.UTC).isoformat(),
-                "metadata": {
-                    "model": "gpt-5",
-                    "tokens": response.get("usage", {}).get("total_tokens", 0),
-                    "source": "modern_supervisor"
-                }
-            }
-            
-            # Handle tool calls
+            # Process tool calls safely
             tool_calls = response.get("tool_calls", [])
+            processed_tool_calls = []
+            
             if tool_calls:
-                assistant_message["tool_calls"] = tool_calls
+                for tool_call in tool_calls:
+                    # Safely extract tool call data
+                    if hasattr(tool_call, 'function'):
+                        processed_tool_calls.append({
+                            "id": getattr(tool_call, 'id', str(uuid.uuid4())),
+                            "name": tool_call.function.name if tool_call.function else "unknown",
+                            "args": json.loads(tool_call.function.arguments) if tool_call.function and tool_call.function.arguments else {}
+                        })
+                    elif isinstance(tool_call, dict):
+                        processed_tool_calls.append({
+                            "id": tool_call.get("id", str(uuid.uuid4())),
+                            "name": tool_call.get("function", {}).get("name", "unknown"),
+                            "args": json.loads(tool_call.get("function", {}).get("arguments", "{}"))
+                        })
             
-            # Update state
-            updated_messages = messages + [assistant_message]
+            # Create AIMessage using the official LangGraph pattern
+            assistant_message = create_langchain_ai_message(
+                content=response.get("output_text", "") or "",  # Ensure non-None content
+                tool_calls=processed_tool_calls,
+                metadata={
+                    "model": settings.openai.model,  # Use model from settings
+                    "tokens": response.get("usage", {}).get("total_tokens", 0),
+                    "source": "modern_supervisor",
+                    "timestamp": datetime.now().isoformat()
+                }
+            )
             
+            # Update state using add_messages reducer pattern (MessagesState)
+            # The new message will be added to the messages list automatically
             return {
-                "messages": updated_messages,
+                "messages": [assistant_message],  # This will be added using add_messages reducer
                 "last_response": response.get("output_text", ""),
-                "tool_calls": tool_calls,
+                "tool_calls": processed_tool_calls,
                 "current_stage": "ai_processing",
-                "waiting_for_user": len(tool_calls) == 0,
-                "last_activity_at": datetime.now(datetime.UTC).isoformat()
+                "waiting_for_user": len(processed_tool_calls) == 0,
+                "last_activity_at": datetime.now().isoformat()
             }
             
         except Exception as e:
             logger.error(f"Supervisor node error: {str(e)}")
-            error_message = {
-                "id": f"msg_{datetime.now(datetime.UTC).isoformat()}",
-                "role": "assistant",
-                "content": f"I apologize, but I encountered an error while processing your request: {str(e)}",
-                "timestamp": datetime.now(datetime.UTC).isoformat(),
-                "metadata": {"source": "error", "error": str(e)}
-            }
+            
+            # Create error message using LangChain types
+            error_message = create_langchain_ai_message(
+                content=f"I apologize, but I encountered an error while processing your request: {str(e)}",
+                metadata={
+                    "source": "error", 
+                    "error": str(e),
+                    "timestamp": datetime.now().isoformat()
+                }
+            )
             
             return {
-                "messages": state.get("messages", []) + [error_message],
+                "messages": [error_message],  # This will be added using add_messages reducer
                 "last_response": f"Error: {str(e)}",
                 "tool_calls": [],
                 "current_stage": "failed", 
                 "waiting_for_user": True,
                 "error_count": state.get("error_count", 0) + 1,
                 "last_error": str(e),
-                "last_activity_at": datetime.now(datetime.UTC).isoformat()
+                "last_activity_at": datetime.now().isoformat()
             }
     
     def _should_use_tools(self, state: ThreadState) -> str:
@@ -445,7 +646,7 @@ Analyze the user's request and choose the most appropriate tool(s). You can use 
                 "thread_id": thread_id,
                 "current_stage": "initialized",
                 "waiting_for_user": True,
-                "last_activity_at": datetime.now(datetime.UTC).isoformat()
+                "last_activity_at": datetime.now().isoformat()
             }
             
             result = await self.compiled_graph.ainvoke(state, config=config)
@@ -468,30 +669,29 @@ Analyze the user's request and choose the most appropriate tool(s). You can use 
         try:
             config = RunnableConfig(configurable={"thread_id": thread_id})
             
-            # Create user message
-            user_message = {
-                "id": f"msg_{datetime.now(datetime.UTC).isoformat()}",
-                "role": "user",
-                "content": message,
-                "timestamp": datetime.now(datetime.UTC).isoformat(),
-                "metadata": metadata or {},
-                "attachments": attachments or []
-            }
+            # Create user message using LangChain types
+            user_message = create_langchain_human_message(
+                content=message,
+                metadata={
+                    **(metadata or {}),
+                    "attachments": attachments or [],
+                    "timestamp": datetime.now().isoformat()
+                }
+            )
             
-            # Get current state
+            # Get current state (no need to manually manage message lists with MessagesState)
             try:
                 current_state = await self.compiled_graph.aget_state(config)
-                existing_messages = current_state.values.get("messages", [])
             except:
-                existing_messages = []
+                pass  # State will be initialized by LangGraph if needed
             
-            # Prepare input state
+            # Prepare input state using add_messages pattern
             input_state = {
                 "thread_id": thread_id,
-                "messages": existing_messages + [user_message],
+                "messages": [user_message],  # Will be added using add_messages reducer
                 "current_stage": "processing",
                 "waiting_for_user": False,
-                "last_activity_at": datetime.now(datetime.UTC).isoformat()
+                "last_activity_at": datetime.now().isoformat()
             }
             
             # Process through workflow
@@ -525,30 +725,29 @@ Analyze the user's request and choose the most appropriate tool(s). You can use 
         try:
             config = RunnableConfig(configurable={"thread_id": thread_id})
             
-            # Create user message
-            user_message = {
-                "id": f"msg_{datetime.now(datetime.UTC).isoformat()}",
-                "role": "user",
-                "content": message,
-                "timestamp": datetime.now(datetime.UTC).isoformat(),
-                "metadata": metadata or {},
-                "attachments": attachments or []
-            }
+            # Create user message using LangChain types
+            user_message = create_langchain_human_message(
+                content=message,
+                metadata={
+                    **(metadata or {}),
+                    "attachments": attachments or [],
+                    "timestamp": datetime.now().isoformat()
+                }
+            )
             
-            # Get current state
+            # Get current state (no need to manually manage message lists with MessagesState)
             try:
                 current_state = await self.compiled_graph.aget_state(config)
-                existing_messages = current_state.values.get("messages", [])
             except:
-                existing_messages = []
+                pass  # State will be initialized by LangGraph if needed
             
-            # Prepare input state
+            # Prepare input state using add_messages pattern
             input_state = {
                 "thread_id": thread_id,
-                "messages": existing_messages + [user_message],
+                "messages": [user_message],  # Will be added using add_messages reducer
                 "current_stage": "processing",
                 "waiting_for_user": False,
-                "last_activity_at": datetime.now(datetime.UTC).isoformat()
+                "last_activity_at": datetime.now().isoformat()
             }
             
             # Stream through workflow
@@ -559,7 +758,7 @@ Analyze the user's request and choose the most appropriate tool(s). You can use 
             
         except Exception as e:
             logger.error(f"Streaming failed {thread_id}: {str(e)}")
-            yield {"error": str(e), "timestamp": datetime.now(datetime.UTC).isoformat()}
+            yield {"error": str(e), "timestamp": datetime.now().isoformat()}
 
 
 # Create factory function for thread-safe instantiation

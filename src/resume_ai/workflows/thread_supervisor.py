@@ -14,9 +14,10 @@ from langgraph.graph.message import add_messages
 from langchain_core.messages import HumanMessage, AIMessage, SystemMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
-from langchain_openai import ChatOpenAI
 
 from ..core.logging import get_logger
+from ..core.config import get_settings
+from ..services.openai_service import get_openai_service
 from ..schemas.threads import (
     ThreadState,
     ThreadStage,
@@ -69,25 +70,15 @@ class TrueLangGraphAgent:
             raise WorkflowError(f"TrueLangGraphAgent初始化失败: {str(e)}")
     
     def _initialize_llm(self):
-        """初始化LLM服务"""
+        """初始化LLM服务 - 使用现代GPT-5 Responses API模式"""
         try:
-            import os
-            api_key = os.getenv("OPENAI_API_KEY")
-            if not api_key:
-                raise ValueError("OPENAI_API_KEY not found")
+            settings = get_settings()
             
-            # 使用OpenAI作为默认LLM
-            llm = ChatOpenAI(
-                model="gpt-5",
-                temperature=0.1,
-                api_key=api_key
-            )
+            # 使用现代OpenAI Responses服务
+            self.openai_service = get_openai_service()
             
-            # 绑定工具到LLM，让AI能够看到和选择工具
-            llm_with_tools = llm.bind_tools(self.tools)
-            
-            logger.info("LLM服务初始化成功")
-            return llm_with_tools
+            logger.info(f"现代LLM服务初始化成功 - Model: {settings.openai.model}")
+            return self.openai_service
             
         except Exception as e:
             logger.error(f"LLM服务初始化失败: {str(e)}")
@@ -291,7 +282,7 @@ class TrueLangGraphAgent:
         
         return workflow
     
-    def _agent_node(self, state: Dict[str, Any]) -> Dict[str, Any]:
+    async def _agent_node(self, state: Dict[str, Any]) -> Dict[str, Any]:
         """智能体节点 - AI自主决策和响应"""
         try:
             messages = state.get("messages", [])
@@ -311,9 +302,11 @@ class TrueLangGraphAgent:
                 # 未知格式
                 return state
             
-            # 使用LLM生成响应，AI可以自主选择是否调用工具
-            if self.llm:
+            # 使用现代OpenAI Responses API生成响应
+            if self.openai_service:
                 try:
+                    settings = get_settings()
+                    
                     # 准备系统提示，让AI了解可用的工具
                     system_prompt = """你是一个专业的简历优化助手。你可以使用以下工具来帮助用户：
 
@@ -330,42 +323,54 @@ class TrueLangGraphAgent:
 
 请根据用户的具体需求，提供专业、有用的帮助。"""
                     
-                    # 构建完整的消息列表
-                    def convert_to_langchain_message(msg):
-                        """Convert message to LangChain format"""
-                        if hasattr(msg, 'type'):
-                            # Already a LangChain message object
-                            return msg
-                        elif isinstance(msg, dict):
-                            # Dictionary format - convert to LangChain message
-                            content = msg.get("content", "")
-                            role = msg.get("role", "user")
-                            if role == "user":
-                                return HumanMessage(content=content)
-                            elif role == "assistant":
-                                return AIMessage(content=content)
+                    # 构建OpenAI格式的消息列表
+                    def convert_to_openai_message(msg):
+                        """Convert message to OpenAI format"""
+                        if isinstance(msg, dict):
+                            return {
+                                "role": msg.get("role", "user"),
+                                "content": msg.get("content", "")
+                            }
+                        elif hasattr(msg, 'type'):
+                            # LangChain message object - convert to OpenAI format
+                            if msg.type == "human":
+                                return {"role": "user", "content": str(msg.content)}
+                            elif msg.type == "ai":
+                                return {"role": "assistant", "content": str(msg.content)}
+                            elif msg.type == "system":
+                                return {"role": "system", "content": str(msg.content)}
                             else:
-                                return HumanMessage(content=content)  # Default to human
+                                return {"role": "user", "content": str(msg.content)}
                         else:
-                            # Unknown format - try to convert to string
-                            return HumanMessage(content=str(msg))
+                            return {"role": "user", "content": str(msg)}
                     
-                    full_messages = [
-                        SystemMessage(content=system_prompt),
-                        *[convert_to_langchain_message(msg) for msg in messages[-5:]]
+                    input_messages = [
+                        {"role": "system", "content": system_prompt},
+                        *[convert_to_openai_message(msg) for msg in messages[-5:]]
                     ]
                     
-                    # 调用LLM，AI可以自主选择工具
-                    response = self.llm.invoke(full_messages)
+                    # 使用现代GPT-5 Responses API
+                    response = await self.openai_service.create_response(
+                        model=settings.openai.model,
+                        input_messages=input_messages,
+                        temperature=settings.openai.temperature
+                    )
                     
                     # 创建助手消息
+                    output_text = response.get("output_text", "")
+                    tool_calls = response.get("tool_calls", [])
+                    
                     assistant_message = {
-                        "id": f"msg_{datetime.utcnow().isoformat()}",
+                        "id": f"msg_{datetime.now().isoformat()}",
                         "role": "assistant",
-                        "content": response.content,
-                        "timestamp": datetime.utcnow().isoformat(),
-                        "metadata": {"source": "true_langgraph_agent"},
-                        "tool_calls": getattr(response, 'tool_calls', [])
+                        "content": output_text,
+                        "timestamp": datetime.now().isoformat(),
+                        "metadata": {
+                            "source": "modern_openai_service",
+                            "model": settings.openai.model,
+                            "tokens_used": response.get("usage", {}).get("total_tokens", 0)
+                        },
+                        "tool_calls": tool_calls
                     }
                     
                     # 更新状态
@@ -373,8 +378,8 @@ class TrueLangGraphAgent:
                     
                     return {
                         "messages": updated_messages,
-                        "last_response": response.content,
-                        "tool_calls": getattr(response, 'tool_calls', []),
+                        "last_response": output_text,
+                        "tool_calls": tool_calls,
                         "current_stage": "ai_processing",
                         "waiting_for_user": False
                     }
@@ -384,10 +389,10 @@ class TrueLangGraphAgent:
                     # 降级到简单响应
                     fallback_response = "我理解您的需求。让我为您提供帮助。"
                     assistant_message = {
-                        "id": f"msg_{datetime.utcnow().isoformat()}",
+                        "id": f"msg_{datetime.now().isoformat()}",
                         "role": "assistant",
                         "content": fallback_response,
-                        "timestamp": datetime.utcnow().isoformat(),
+                        "timestamp": datetime.now().isoformat(),
                         "metadata": {"source": "fallback", "error": str(e)}
                     }
                     
@@ -402,10 +407,10 @@ class TrueLangGraphAgent:
                 # LLM不可用时的降级处理
                 fallback_response = "AI服务暂时不可用，请稍后再试。"
                 assistant_message = {
-                    "id": f"msg_{datetime.utcnow().isoformat()}",
+                    "id": f"msg_{datetime.now().isoformat()}",
                     "role": "assistant",
                     "content": fallback_response,
-                    "timestamp": datetime.utcnow().isoformat(),
+                    "timestamp": datetime.now().isoformat(),
                     "metadata": {"source": "unavailable"}
                 }
                 
@@ -420,10 +425,10 @@ class TrueLangGraphAgent:
         except Exception as e:
             logger.error(f"智能体节点错误: {str(e)}")
             error_message = {
-                "id": f"msg_{datetime.utcnow().isoformat()}",
-                "role": "assistant",
+                "id": f"msg_{datetime.now().isoformat()}",
+                "role": "assistant", 
                 "content": f"抱歉，处理时出现错误: {str(e)}",
-                "timestamp": datetime.utcnow().isoformat(),
+                "timestamp": datetime.now().isoformat(),
                 "metadata": {"source": "error", "error": str(e)}
             }
             
@@ -514,10 +519,10 @@ class TrueLangGraphAgent:
             
             # 创建用户消息
             user_message = {
-                "id": f"msg_{datetime.utcnow().isoformat()}",
+                "id": f"msg_{datetime.now().isoformat()}",
                 "role": "user",
                 "content": message,
-                "timestamp": datetime.utcnow().isoformat(),
+                "timestamp": datetime.now().isoformat(),
                 "metadata": metadata or {},
                 "attachments": attachments or []
             }

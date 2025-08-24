@@ -97,7 +97,7 @@ Provide comprehensive structured extraction with all relevant details organized 
                 "document_type": doc_type,
                 "extraction_focus": focus,
                 "tokens_used": response.get("usage", {}).get("total_tokens", 0),
-                "processing_time": datetime.now(datetime.UTC).isoformat(),
+                "processing_time": datetime.now().isoformat(),
                 "content_length": len(content)
             }
             

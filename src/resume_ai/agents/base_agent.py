@@ -68,7 +68,7 @@ class BaseAgent(ABC):
         execution_time = time.time() - start_time
         self.execution_count += 1
         self.total_execution_time += execution_time
-        self.last_execution_time = datetime.now(datetime.UTC)
+        self.last_execution_time = datetime.now()
         
         if not success:
             self.error_count += 1
@@ -117,7 +117,7 @@ class BaseAgent(ABC):
                 "execution_count": self.execution_count,
                 "error_count": self.error_count,
                 "last_error": self.last_error,
-                "check_time": datetime.now(datetime.UTC).isoformat()
+                "check_time": datetime.now().isoformat()
             }
             
         except Exception as e:
@@ -126,7 +126,7 @@ class BaseAgent(ABC):
                 "agent_name": self.agent_name,
                 "healthy": False,
                 "error": str(e),
-                "check_time": datetime.now(datetime.UTC).isoformat()
+                "check_time": datetime.now().isoformat()
             }
     
     def __repr__(self) -> str:

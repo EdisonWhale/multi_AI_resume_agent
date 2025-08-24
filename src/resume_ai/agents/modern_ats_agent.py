@@ -185,7 +185,7 @@ Focus on practical, actionable insights that will improve the candidate's chance
                 "model_used": self.model,
                 "analysis_type": analysis_type,
                 "tokens_used": response.get("usage", {}).get("total_tokens", 0),
-                "processing_time": datetime.now(datetime.UTC).isoformat(),
+                "processing_time": datetime.now().isoformat(),
                 "job_description_length": len(job_description),
                 "resume_length": len(resume_content)
             }

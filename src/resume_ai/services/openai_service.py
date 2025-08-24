@@ -99,32 +99,55 @@ class OpenAIResponsesService:
             start_time = datetime.utcnow()
             logger.info(f"Creating OpenAI response with model {model}, messages: {len(input_messages or [])}")
             
-            # Use modern Responses API for GPT-5
-            if model.startswith("gpt-5") or model.startswith("o3"):
-                # Convert to Responses API format
+            # Always use GPT-5 Responses API for all models according to official docs
+            if model.startswith("gpt-5") or model.startswith("gpt-4") or model.startswith("o3"):
+                # Convert to proper Responses API format according to official OpenAI docs
+                
+                # Extract user input from messages (last user message)
+                user_input = ""
+                instructions = ""
+                
+                for msg in input_messages:
+                    if msg.get("role") == "system":
+                        instructions = msg.get("content", "")
+                    elif msg.get("role") == "user":
+                        user_input = msg.get("content", "")  # Use the most recent user input
+                
                 responses_params = {
                     "model": model,
-                    "input": input_messages[-1].get("content", "") if input_messages else "",
-                    "instructions": next((msg.get("content", "") for msg in input_messages if msg.get("role") == "system"), None),
-                    "temperature": temperature
+                    "input": user_input  # Single user input as per docs
+                    # Note: GPT-5 does not support temperature parameter
                 }
                 
+                # Add instructions if present
+                if instructions:
+                    responses_params["instructions"] = instructions
+                
+                # Add tools in correct format for Responses API
                 if tools:
                     responses_params["tools"] = tools
+                
+                # Add structured output format
                 if response_format:
                     responses_params["text"] = {"format": response_format}
+                
+                # Add token limit
                 if max_tokens:
                     responses_params["max_output_tokens"] = max_tokens
+                
+                # Add conversation if provided
                 if conversation_id:
                     responses_params["conversation"] = conversation_id
                 
-                # Create response using Responses API
+                # Create response using official Responses API
                 response_data = await self._create_response_via_responses_api(responses_params)
-                # Convert to ChatCompletion format for backward compatibility
+                # Convert to standardized format for backward compatibility
                 response = self._convert_responses_to_completion(response_data)
             else:
-                # Fallback to Chat Completions API for older models
-                response = await self.client.chat.completions.create(**request_params)
+                raise ExternalServiceError(
+                    message=f"Model {model} not supported - only GPT-5 and O3 models are supported with Responses API",
+                    error_code="UNSUPPORTED_MODEL"
+                )
             
             # Process and structure the response
             processed_response = self._process_response(response, metadata)
@@ -192,16 +215,61 @@ class OpenAIResponsesService:
             
             logger.info(f"Starting OpenAI response stream with model {model}")
             
-            stream = await self.client.chat.completions.create(**request_params)
-            async for chunk in stream:
-                if chunk.choices:
-                    choice = chunk.choices[0]
-                    if choice.delta and choice.delta.content:
-                        yield {
-                            "type": "text_delta",
-                            "delta": choice.delta.content,
-                            "timestamp": datetime.utcnow().isoformat()
-                        }
+            # NOTE: Responses API doesn't support streaming yet
+            # For now, we'll simulate streaming by chunking a single response
+            if model.startswith(("gpt-5", "gpt-4", "o3")):
+                # Use Responses API for single response, then simulate streaming
+                user_input = ""
+                instructions = ""
+                
+                for msg in input_messages:
+                    if msg.get("role") == "system":
+                        instructions = msg.get("content", "")
+                    elif msg.get("role") == "user":
+                        user_input = msg.get("content", "")
+                
+                responses_params = {
+                    "model": model,
+                    "input": user_input
+                }
+                
+                if instructions:
+                    responses_params["instructions"] = instructions
+                if tools:
+                    responses_params["tools"] = tools
+                if response_format:
+                    responses_params["text"] = {"format": response_format}
+                if max_tokens:
+                    responses_params["max_output_tokens"] = max_tokens
+                
+                # Get single response and simulate streaming
+                response_data = await self._create_response_via_responses_api(responses_params)
+                output = response_data.get("output", [])
+                
+                # Extract text content
+                text_content = ""
+                for item in output:
+                    if item.get("type") == "message":
+                        content_parts = item.get("content", [])
+                        for content_part in content_parts:
+                            if content_part.get("type") == "output_text":
+                                text_content += content_part.get("text", "")
+                
+                # Simulate streaming by chunking the text
+                words = text_content.split(" ")
+                for i, word in enumerate(words):
+                    delta = word + (" " if i < len(words) - 1 else "")
+                    yield {
+                        "type": "text_delta",
+                        "delta": delta,
+                        "timestamp": datetime.utcnow().isoformat()
+                    }
+                    
+            else:
+                raise ExternalServiceError(
+                    message=f"Model {model} not supported - only GPT-5 and O3 models are supported",
+                    error_code="UNSUPPORTED_MODEL"
+                )
                 
             yield {
                 "type": "stream_completed",
@@ -280,7 +348,7 @@ class OpenAIResponsesService:
             return {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0}
     
     async def _create_response_via_responses_api(self, params: Dict[str, Any]) -> Dict[str, Any]:
-        """Create response using modern Responses API endpoint"""
+        """Create response using official GPT-5 Responses API endpoint"""
         try:
             import httpx
             
@@ -289,6 +357,9 @@ class OpenAIResponsesService:
                 "Content-Type": "application/json"
             }
             
+            # Log the request for debugging
+            logger.debug(f"Responses API request: {params}")
+            
             async with httpx.AsyncClient() as client:
                 response = await client.post(
                     "https://api.openai.com/v1/responses",
@@ -296,77 +367,126 @@ class OpenAIResponsesService:
                     headers=headers,
                     timeout=self.settings.openai.timeout if hasattr(self.settings.openai, 'timeout') else 120.0
                 )
-                response.raise_for_status()
-                return response.json()
                 
+                # Check response status
+                if response.status_code != 200:
+                    error_text = response.text
+                    logger.error(f"Responses API failed with status {response.status_code}: {error_text}")
+                    try:
+                        error_data = response.json()
+                        error_message = error_data.get('error', {}).get('message', error_text)
+                        logger.error(f"Responses API error details: {error_message}")
+                    except:
+                        pass
+                    response.raise_for_status()
+                
+                result = response.json()
+                logger.debug(f"Responses API successful: {result.get('id', 'unknown')}")
+                return result
+                
+        except httpx.HTTPStatusError as e:
+            logger.error(f"Responses API HTTP error: {e.response.status_code} - {e.response.text}")
+            raise ExternalServiceError(f"Responses API HTTP error: {e.response.status_code}")
         except Exception as e:
             logger.error(f"Responses API call failed: {str(e)}")
-            # Fallback to regular completion
             raise ExternalServiceError(f"Responses API call failed: {str(e)}")
     
     def _convert_responses_to_completion(self, response_data: Dict[str, Any]) -> Any:
-        """Convert Responses API response to ChatCompletion format for compatibility"""
+        """Convert Responses API response to ChatCompletion format based on official docs"""
         try:
-            # Extract the response content
+            # According to official docs, output is an array of items
             output = response_data.get("output", [])
             text_content = ""
             tool_calls = []
             
+            # Process each output item according to official response format
             for item in output:
-                if item.get("type") == "message":
-                    content = item.get("content", [])
-                    for part in content:
-                        if part.get("type") == "output_text":
-                            text_content += part.get("text", "")
-                        # Handle tool calls if present
-                        elif part.get("type") == "tool_call":
+                if item.get("type") == "message":  # No need to check role, it's implied
+                    # Extract content from message according to actual response structure
+                    content_parts = item.get("content", [])
+                    for content_part in content_parts:
+                        if content_part.get("type") == "output_text":
+                            text_content += content_part.get("text", "")
+                        elif content_part.get("type") == "tool_call":
+                            # Handle tool calls according to official format
                             tool_calls.append({
-                                "id": part.get("id"),
-                                "type": "function", 
+                                "id": content_part.get("id", "tool_unknown"),
+                                "type": "function",
                                 "function": {
-                                    "name": part.get("function", {}).get("name"),
-                                    "arguments": part.get("function", {}).get("arguments")
+                                    "name": content_part.get("function", {}).get("name", "unknown"),
+                                    "arguments": content_part.get("function", {}).get("arguments", "{}")
                                 }
                             })
+                # Skip reasoning items for now (they don't contain text output)
             
-            # Create a ChatCompletion-like object
-            class MockChoice:
+            # Create ChatCompletion-compatible object with proper tool call structure
+            class ResponseChoice:
                 def __init__(self, content, tool_calls):
-                    self.message = MockMessage(content, tool_calls)
+                    self.message = ResponseMessage(content, tool_calls)
             
-            class MockMessage:
+            class ResponseMessage:
                 def __init__(self, content, tool_calls):
                     self.content = content
-                    self.tool_calls = tool_calls
+                    self.tool_calls = self._format_tool_calls(tool_calls)
                     
-            class MockCompletion:
+                def _format_tool_calls(self, tool_calls):
+                    """Format tool calls for OpenAI API compatibility"""
+                    if not tool_calls:
+                        return []
+                    
+                    formatted = []
+                    for tc in tool_calls:
+                        class ToolCall:
+                            def __init__(self, id, function_name, arguments):
+                                self.id = id
+                                self.type = "function"
+                                self.function = ToolCallFunction(function_name, arguments)
+                        
+                        class ToolCallFunction:
+                            def __init__(self, name, arguments):
+                                self.name = name
+                                self.arguments = arguments
+                        
+                        formatted.append(ToolCall(
+                            tc.get("id", "tool_unknown"),
+                            tc.get("function", {}).get("name", "unknown"),
+                            tc.get("function", {}).get("arguments", "{}")
+                        ))
+                    
+                    return formatted
+            
+            class ResponseCompletion:
                 def __init__(self, response_data, text_content, tool_calls):
                     self.id = response_data.get("id", "resp_unknown")
                     self.model = response_data.get("model", "gpt-5")
-                    self.choices = [MockChoice(text_content, tool_calls)]
+                    self.choices = [ResponseChoice(text_content, tool_calls)]
                     self.usage = self._extract_usage_from_responses(response_data)
                     
                 def _extract_usage_from_responses(self, data):
+                    """Extract usage data from Responses API format"""
                     usage_data = data.get("usage", {})
-                    class MockUsage:
+                    
+                    class ResponseUsage:
                         def __init__(self, usage_data):
                             self.prompt_tokens = usage_data.get("input_tokens", 0)
-                            self.completion_tokens = usage_data.get("output_tokens", 0)
+                            self.completion_tokens = usage_data.get("output_tokens", 0)  
                             self.total_tokens = usage_data.get("total_tokens", 0)
-                    return MockUsage(usage_data)
+                    
+                    return ResponseUsage(usage_data)
             
-            return MockCompletion(response_data, text_content, tool_calls)
+            return ResponseCompletion(response_data, text_content, tool_calls)
             
         except Exception as e:
-            logger.error(f"Response conversion failed: {str(e)}")
-            # Return a minimal completion object
+            logger.error(f"Responses API response conversion failed: {str(e)}")
+            # Return minimal completion for error handling
             class FailedCompletion:
-                def __init__(self):
+                def __init__(self, error_msg):
                     self.id = "failed"
                     self.model = "gpt-5"
                     self.choices = []
                     self.usage = None
-            return FailedCompletion()
+                    self.error = error_msg
+            return FailedCompletion(str(e))
 
 
 # Singleton instance for global use
