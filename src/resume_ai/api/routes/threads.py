@@ -10,6 +10,7 @@ from fastapi import (
     Depends,
     HTTPException,
     BackgroundTasks,
+    Request,
     status
 )
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -24,7 +25,7 @@ from ...core.dependencies import (
 from ...core.exceptions import DatabaseError, ValidationError
 from ...schemas.threads import (
     ThreadCreateRequest,
-    ThreadChatRequest,
+    ThreadChatRequest as ThreadChatRequestAPI,  # Use main schema definition
     ThreadResponse,
     ThreadStatusResponse,
     ThreadChatResponse,
@@ -49,13 +50,7 @@ class ThreadCreateRequestAPI(BaseModel):
     workflow_config: Optional[Dict[str, Any]] = Field(None, description="Workflow configuration")
 
 
-class ThreadChatRequestAPI(BaseModel):
-    """API request for sending message to thread."""
-    message: str = Field(..., description="Message content", min_length=1, max_length=10000)
-    attachments: Optional[List[MessageAttachment]] = Field(None, description="File attachments")
-    command_hint: Optional[str] = Field(None, description="Optional command hint for Supervisor")
-    metadata: Optional[Dict[str, Any]] = Field(None, description="Additional metadata")
-
+# ThreadChatRequestAPI now imported from schemas.threads
 
 class ThreadConfirmRequestAPI(BaseModel):
     """API request for confirming HITL actions."""
@@ -180,17 +175,146 @@ async def create_thread(
 @router.post("/{thread_id}/chat", response_model=ThreadChatResponse)
 async def chat_with_thread(
     thread_id: str,
-    request: ThreadChatRequestAPI,
+    request: Request,
     db_session: AsyncSession = Depends(get_database_session)
 ) -> ThreadChatResponse:
     """
     Send message to thread - single dialogue entry point.
     
     Supervisor analyzes intent and routes to appropriate Worker.
-    Supports both text messages and file attachments.
+    Supports both JSON requests and FormData file uploads.
     """
     try:
-        logger.info(f"Processing chat message for thread {thread_id}")
+        # Enhanced Content-Type detection with comprehensive logging
+        content_type = request.headers.get("content-type", "").lower().strip()
+        content_length = request.headers.get("content-length", "0")
+        method = request.method
+        url = str(request.url)
+        
+        logger.info(f"🎯 CHAT REQUEST RECEIVED - Method: {method}, URL: {url}")
+        logger.info(f"Processing chat request - Thread: {thread_id}, "
+                    f"Content-Type: '{content_type}', "
+                    f"Content-Length: {content_length}")
+        logger.info(f"Request headers: {dict(request.headers)}")
+        
+        # Pre-validate request structure
+        if content_length == "0":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Request body is required"
+            )
+        
+        # More robust multipart detection
+        is_multipart = (
+            content_type.startswith("multipart/form-data") or
+            ("multipart" in content_type and "form-data" in content_type)
+        )
+        
+        logger.info(f"Content-Type detection: multipart={is_multipart}, raw='{content_type}'")
+        
+        if is_multipart:
+            # FormData请求处理
+            form = await request.form()
+            
+            # 提取基本字段
+            message_content = form.get("message")
+            if not message_content:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Message content is required"
+                )
+            
+            request_command_hint = form.get("command_hint")
+            
+            # 解析metadata
+            metadata_str = form.get("metadata")
+            try:
+                request_metadata = json.loads(metadata_str) if metadata_str else {}
+            except (json.JSONDecodeError, TypeError):
+                request_metadata = {}
+            
+            # Enhanced file attachment processing with error handling
+            request_attachments = []
+            attachments = form.getlist("attachments")
+            
+            logger.info(f"Received {len(attachments)} file attachments for processing")
+            
+            for i, upload_file in enumerate(attachments):
+                try:
+                    # Validate file object
+                    if not hasattr(upload_file, 'filename') or not upload_file.filename:
+                        logger.warning(f"Skipping attachment {i}: missing filename")
+                        continue
+                        
+                    if not hasattr(upload_file, 'size'):
+                        logger.warning(f"Skipping attachment {i}: missing size attribute") 
+                        continue
+                        
+                    file_size = getattr(upload_file, 'size', 0)
+                    if file_size == 0:
+                        logger.warning(f"Skipping attachment {i} '{upload_file.filename}': zero size")
+                        continue
+                        
+                    # Read file content with validation
+                    file_content = await upload_file.read()
+                    
+                    if not file_content or len(file_content) == 0:
+                        logger.warning(f"Skipping attachment {i} '{upload_file.filename}': empty content after read")
+                        continue
+                        
+                    # Create MessageAttachment with enhanced metadata
+                    attachment = MessageAttachment(
+                        filename=upload_file.filename,
+                        content_type=getattr(upload_file, 'content_type', 'application/octet-stream'),
+                        size_bytes=len(file_content),
+                        content=file_content,
+                        metadata={
+                            "upload_index": i,
+                            "original_size": file_size,
+                            "processing_timestamp": datetime.utcnow().isoformat()
+                        }
+                    )
+                    request_attachments.append(attachment)
+                    logger.info(f"Successfully processed attachment {i}: '{upload_file.filename}' ({len(file_content)} bytes)")
+                    
+                except Exception as e:
+                    logger.error(f"Failed to process attachment {i}: {str(e)}", exc_info=True)
+                    # Continue processing other files instead of failing entirely
+                    continue
+                    
+            if len(attachments) > 0 and len(request_attachments) == 0:
+                logger.error("All file attachments failed to process")
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="No valid file attachments could be processed"
+                )
+                    
+            logger.info(f"Processing FormData chat message for thread {thread_id}, "
+                       f"{len(request_attachments)}/{len(attachments)} attachments processed successfully")
+            
+        elif content_type.startswith("application/json"):
+            # JSON请求处理
+            json_data = await request.json()
+            
+            # 解析JSON数据为ThreadChatRequestAPI
+            try:
+                chat_request = ThreadChatRequestAPI(**json_data)
+                message_content = chat_request.message
+                request_command_hint = chat_request.command_hint
+                request_metadata = chat_request.metadata or {}
+                request_attachments = chat_request.attachments or []
+                
+                logger.info(f"Processing JSON chat message for thread {thread_id}")
+            except Exception as e:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Invalid JSON request: {str(e)}"
+                )
+        else:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Unsupported content type: {content_type}"
+            )
         
         # Validate thread exists using ThreadManager
         thread_manager = await get_thread_manager(db_session)
@@ -207,10 +331,10 @@ async def chat_with_thread(
         # Process message through Supervisor + Workers pattern
         result_state = await supervisor.process_message(
             thread_id=thread_id,
-            message=request.message,
-            attachments=request.attachments or [],
-            command_hint=request.command_hint,
-            metadata=request.metadata or {}
+            message=message_content,
+            attachments=request_attachments,
+            command_hint=request_command_hint,
+            metadata=request_metadata
         )
         
         # Update thread activity in database

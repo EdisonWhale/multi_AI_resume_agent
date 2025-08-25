@@ -13,6 +13,7 @@ export default defineConfig({
   server: {
     port: 3000,
     proxy: {
+      // CRITICAL FIX: Only keep specific /api/v1 proxy rule to avoid path conflicts
       '/api/v1': {
         target: 'http://localhost:8000',
         changeOrigin: true,
@@ -30,13 +31,7 @@ export default defineConfig({
           });
         }
       },
-      '/api': {
-        target: 'http://localhost:8000',
-        changeOrigin: true,
-        timeout: 120000, // 2 minutes timeout
-        proxyTimeout: 120000,
-        rewrite: (path) => path.replace(/^\/api/, ''),
-      },
+      // Remove conflicting /api proxy rule that was interfering with /api/v1
     },
   },
 })

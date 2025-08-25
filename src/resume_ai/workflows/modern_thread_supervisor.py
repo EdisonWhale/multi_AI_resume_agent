@@ -72,6 +72,7 @@ class ModernThreadSupervisor:
             WorkerType.JD_PARSER: 'ModernParsingAgent',
             WorkerType.CRITIC: 'ModernHRAgent',
         }
+        self._current_state = None  # Store current state for tools access
         
         # Create tools for the LangGraph workflow
         self.tools = self._create_real_tools()
@@ -84,6 +85,23 @@ class ModernThreadSupervisor:
         except Exception as e:
             logger.error(f"ModernThreadSupervisor initialization failed: {str(e)}")
             raise WorkflowError(f"ModernThreadSupervisor initialization failed: {str(e)}")
+    
+    def _extract_attachments_from_messages(self, messages) -> List[Any]:
+        """Extract file attachments from LangGraph messages"""
+        attachments = []
+        
+        for msg in messages:
+            if isinstance(msg, HumanMessage):
+                # Check if message has attachments in metadata
+                if hasattr(msg, 'additional_kwargs') and msg.additional_kwargs:
+                    metadata = msg.additional_kwargs.get('metadata', {})
+                    msg_attachments = metadata.get('attachments', [])
+                    if msg_attachments:
+                        attachments.extend(msg_attachments)
+                        logger.info(f"Found {len(msg_attachments)} attachments in message")
+        
+        logger.info(f"Total attachments extracted: {len(attachments)}")
+        return attachments
     
     def _get_agent(self, worker_type: WorkerType):
         """Lazy load agent instances to avoid import issues at startup"""
@@ -236,11 +254,18 @@ class ModernThreadSupervisor:
             try:
                 agent = self._get_agent(WorkerType.JD_PARSER)
                 
+                # Extract attachments from current state
+                attachments = []
+                if self._current_state:
+                    messages = self._current_state.get('messages', [])
+                    attachments = self._extract_attachments_from_messages(messages)
+                
                 # Prepare input for ModernParsingAgent
                 agent_input = {
                     "document_content": job_description,
-                    "document_type": "job_description",
-                    "extraction_focus": ["requirements", "skills", "qualifications", "responsibilities"]
+                    "document_type": "job_description", 
+                    "extraction_focus": ["requirements", "skills", "qualifications", "responsibilities"],
+                    "attachments": attachments  # Include file attachments
                 }
                 
                 # Execute actual AI agent
@@ -369,6 +394,9 @@ class ModernThreadSupervisor:
         - Context management without truncation
         - ToolMessage support
         """
+        # Store current state for tools to access attachments
+        self._current_state = state
+        
         try:
             settings = get_settings()
             

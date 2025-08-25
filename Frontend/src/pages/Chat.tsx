@@ -140,6 +140,15 @@ export const Chat: React.FC = () => {
 
   // 自动发送初始消息（包含文件）
   useEffect(() => {
+    console.log('🔍 Auto-message effect triggered:', {
+      threadId,
+      shouldSendInitialMessage: locationState?.shouldSendInitialMessage,
+      hasResumeFile: !!locationState?.resumeFile,
+      resumeFileName: locationState?.resumeFile?.name,
+      initialMessageSent,
+      sendMessagePending: sendMessage.isPending
+    })
+    
     if (
       threadId && 
       locationState?.shouldSendInitialMessage && 
@@ -147,6 +156,8 @@ export const Chat: React.FC = () => {
       !initialMessageSent && 
       !sendMessage.isPending
     ) {
+      console.log('✅ All conditions met, sending initial message with files...')
+      
       const sendInitialMessage = async () => {
         try {
           actions.clearError('api')
@@ -155,7 +166,10 @@ export const Chat: React.FC = () => {
           const files: File[] = [locationState.resumeFile!]
           if (locationState.jobDescriptionFile) {
             files.push(locationState.jobDescriptionFile)
+            console.log('📎 Including job description file:', locationState.jobDescriptionFile.name)
           }
+          
+          console.log('🚀 Sending message with attachments:', files.map(f => ({ name: f.name, size: f.size })))
           
           await sendMessage.mutateAsync({
             threadId,
@@ -165,16 +179,30 @@ export const Chat: React.FC = () => {
             }
           })
           
+          console.log('✅ Initial message sent successfully')
           setInitialMessageSent(true)
         } catch (error) {
-          console.error('发送初始消息失败:', error)
+          console.error('❌ 发送初始消息失败:', error)
+          console.error('Error details:', {
+            message: error.message,
+            stack: error.stack,
+            response: error.response?.data
+          })
           actions.setError('api', '发送初始消息失败，请重试')
         }
       }
       
       sendInitialMessage()
+    } else {
+      console.log('⚠️ Conditions not met for auto-message:', {
+        missingThreadId: !threadId,
+        missingShouldSend: !locationState?.shouldSendInitialMessage,
+        missingResumeFile: !locationState?.resumeFile,
+        alreadySent: initialMessageSent,
+        sendingInProgress: sendMessage.isPending
+      })
     }
-  }, [threadId, locationState, initialMessageSent, sendMessage, actions])
+  }, [threadId, locationState?.shouldSendInitialMessage, locationState?.resumeFile, locationState?.jobDescriptionFile, initialMessageSent, sendMessage.isPending])
 
   // 渲染消息
   const renderMessage = (message: Message, index: number) => {
@@ -241,16 +269,52 @@ export const Chat: React.FC = () => {
   }
 
   if (threadError || !thread) {
+    const errorMessage = (threadError as any)?.message || '无法加载对话信息'
+    const isThreadNotFound = errorMessage.includes('请求的资源不存在') || errorMessage.includes('404')
+    
     return (
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <div className="card bg-red-50 border-red-200">
+        <div className={clsx(
+          "card border-2",
+          isThreadNotFound ? "bg-yellow-50 border-yellow-200" : "bg-red-50 border-red-200"
+        )}>
           <div className="flex items-center space-x-3">
-            <AlertCircle className="w-5 h-5 text-red-600" />
-            <div>
-              <h3 className="text-sm font-medium text-red-800">加载失败</h3>
-              <p className="text-sm text-red-600 mt-1">
-                {(threadError as any)?.message || '无法加载对话信息'}
+            <AlertCircle className={clsx(
+              "w-5 h-5", 
+              isThreadNotFound ? "text-yellow-600" : "text-red-600"
+            )} />
+            <div className="flex-1">
+              <h3 className={clsx(
+                "text-sm font-medium",
+                isThreadNotFound ? "text-yellow-800" : "text-red-800"
+              )}>
+                {isThreadNotFound ? '对话不存在' : '加载失败'}
+              </h3>
+              <p className={clsx(
+                "text-sm mt-1",
+                isThreadNotFound ? "text-yellow-600" : "text-red-600"
+              )}>
+                {isThreadNotFound 
+                  ? `线程 ${threadId} 不存在或已被删除` 
+                  : errorMessage
+                }
               </p>
+              {isThreadNotFound && (
+                <div className="mt-3 space-x-2">
+                  <button
+                    onClick={() => navigate('/')}
+                    className="btn-primary text-xs px-3 py-1"
+                  >
+                    返回首页
+                  </button>
+                  <button
+                    onClick={() => navigate('/threads')}
+                    className="btn-outline text-xs px-3 py-1"
+                  >
+                    查看所有对话
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </div>

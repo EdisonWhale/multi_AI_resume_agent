@@ -22,10 +22,21 @@ async def get_database_session() -> AsyncGenerator[AsyncSession, None]:
         # Handle graceful shutdown - don't raise DatabaseError for these
         raise
     except Exception as e:
+        # Provide more detailed error information for debugging
+        error_details = {
+            "error": str(e),
+            "database_url": settings.database.url,
+            "connection_info": "Check if PostgreSQL is running and accessible"
+        }
+        
+        # Don't log sensitive connection details in production
+        if not settings.debug:
+            error_details.pop("database_url", None)
+            
         raise DatabaseError(
-            message="Failed to create database session",
-            error_code="DB_SESSION_ERROR",
-            details={"error": str(e)}
+            message=f"Failed to create database session: {str(e)}",
+            error_code="DB_SESSION_ERROR", 
+            details=error_details
         ) from e
 
 

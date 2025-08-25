@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { useParams, Link } from 'react-router-dom'
+import { useParams, Link, useNavigate } from 'react-router-dom'
 import { 
   Download, 
   ArrowLeft, 
@@ -17,6 +17,7 @@ import type { ThreadStage } from '../types/api'
 
 export const Results: React.FC = () => {
   const { threadId } = useParams<{ threadId: string }>()
+  const navigate = useNavigate()
   const [activeTab, setActiveTab] = useState<'overview' | 'comparison' | 'suggestions'>('overview')
   
   // Zustand状态管理
@@ -61,24 +62,59 @@ export const Results: React.FC = () => {
   }
 
   if (error || errors.api || !thread) {
+    const errorMessage = errors.api || (error as any)?.message || '无法加载结果信息'
+    const isThreadNotFound = errorMessage.includes('请求的资源不存在') || errorMessage.includes('404')
+    
     return (
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <div className="card bg-red-50 border-red-200">
+        <div className={clsx(
+          "card border-2",
+          isThreadNotFound ? "bg-yellow-50 border-yellow-200" : "bg-red-50 border-red-200"
+        )}>
           <div className="flex items-center space-x-3">
-            <AlertTriangle className="w-5 h-5 text-red-600" />
-            <div>
-              <h3 className="text-sm font-medium text-red-800">加载失败</h3>
-              <p className="text-sm text-red-600 mt-1">
-                {errors.api || error?.message || '无法加载结果信息'}
+            <AlertTriangle className={clsx(
+              "w-5 h-5", 
+              isThreadNotFound ? "text-yellow-600" : "text-red-600"
+            )} />
+            <div className="flex-1">
+              <h3 className={clsx(
+                "text-sm font-medium",
+                isThreadNotFound ? "text-yellow-800" : "text-red-800"
+              )}>
+                {isThreadNotFound ? '结果不存在' : '加载失败'}
+              </h3>
+              <p className={clsx(
+                "text-sm mt-1",
+                isThreadNotFound ? "text-yellow-600" : "text-red-600"
+              )}>
+                {isThreadNotFound 
+                  ? `线程 ${threadId} 不存在或结果尚未生成` 
+                  : errorMessage
+                }
               </p>
-              {errors.api && (
+              {isThreadNotFound ? (
+                <div className="mt-3 space-x-2">
+                  <button
+                    onClick={() => navigate('/')}
+                    className="btn-primary text-xs px-3 py-1"
+                  >
+                    返回首页
+                  </button>
+                  <button
+                    onClick={() => navigate('/threads')}
+                    className="btn-outline text-xs px-3 py-1"
+                  >
+                    查看所有对话
+                  </button>
+                </div>
+              ) : errors.api ? (
                 <button 
                   onClick={() => actions.clearError('api')}
                   className="text-xs text-red-500 underline mt-2"
                 >
                   清除错误
                 </button>
-              )}
+              ) : null}
             </div>
           </div>
         </div>

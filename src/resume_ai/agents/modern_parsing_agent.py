@@ -41,6 +41,7 @@ class ModernParsingAgent:
                 - document_content: Content to parse
                 - document_type: Type (job_description, resume, etc.)
                 - extraction_focus: Areas to focus on
+                - attachments: List of MessageAttachment objects (optional)
                 
         Returns:
             Dictionary with structured content extraction
@@ -49,6 +50,7 @@ class ModernParsingAgent:
             content = input_data.get("document_content", "")
             doc_type = input_data.get("document_type", "unknown")
             focus = input_data.get("extraction_focus", ["all"])
+            attachments = input_data.get("attachments", [])
             
             if not content:
                 raise AgentError("Document content is required for parsing")
@@ -73,7 +75,7 @@ EXTRACTION FOCUS: {', '.join(focus)}
 
 Provide comprehensive structured extraction with all relevant details organized clearly."""
             
-            # Call GPT-5 with structured output
+            # Call GPT-5 with structured output and file attachments
             response = await self.openai_service.create_response(
                 model=self.model,
                 input_messages=[
@@ -84,7 +86,8 @@ Provide comprehensive structured extraction with all relevant details organized 
                     "type": "json_schema",
                     "json_schema": {"name": "DocumentParsing", "schema": schema}
                 },
-                temperature=0.1
+                temperature=0.1,
+                attachments=attachments  # Pass file attachments for OpenAI processing
             )
             
             # Extract structured output

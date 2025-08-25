@@ -193,7 +193,7 @@ class ThreadChatRequest(BaseModel):
     """Request to send message to thread."""
     message: str = Field(..., min_length=1, max_length=10000, description="Message content")
     attachments: Optional[List[MessageAttachment]] = Field(None, description="File attachments")
-    command_hint: Optional[CommandType] = Field(None, description="Optional command hint for Supervisor")
+    command_hint: Optional[str] = Field(None, description="Optional command hint for Supervisor")  # Changed to str for API compatibility
     metadata: Optional[Dict[str, Any]] = Field(None, description="Additional metadata")
 
 

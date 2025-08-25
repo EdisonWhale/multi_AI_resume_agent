@@ -45,9 +45,17 @@ API Request → Route Handler → Agent Selection → LLM Processing → Structu
 
 - **API**: FastAPI with async support, automatic OpenAPI documentation  
 - **Database**: PostgreSQL with SQLAlchemy ORM and async support
-- **LLM**: OpenAI GPT models with structured output and error handling
+- **LLM**: OpenAI GPT-5 with Responses API for structured output and advanced error handling
 - **Processing**: Document parsing with unstructured library and PyMuPDF
 - **Observability**: Structured logging with request tracing
+
+### AI Integration
+
+- **OpenAI GPT-5**: Latest language model with enhanced reasoning capabilities
+- **Responses API**: Modern OpenAI API with structured output and improved reliability
+- **Rate Limiting**: Built-in request management and cost optimization
+- **Token Management**: Intelligent token usage tracking and cost estimation
+- **Error Handling**: Comprehensive retry logic and fallback mechanisms
 
 ## 🛠️ Quick Start
 
@@ -224,18 +232,20 @@ bandit -r src/
 - FastAPI application with health endpoints
 - PostgreSQL database integration with SQLAlchemy
 - Multi-agent architecture with specialized agents
+- OpenAI GPT-5 integration with Responses API
 - Document processing pipeline (PDF, DOCX, TXT)
-- Thread-based API structure (partial implementation)
+- Thread-based API structure with LangGraph
 - Docker development environment
 - Comprehensive configuration management
 - Demo system with simulated workflows
+- Rate limiting and token management
 
 🚧 **In Development:**
-- Thread supervisor implementation
-- LangGraph integration
-- Full agent orchestration
-- Database models completion
-- Frontend interface
+- Complete LangGraph thread supervisor implementation
+- Full agent orchestration with streaming
+- Database models and migrations
+- Frontend interface integration
+- Real-time processing capabilities
 
 ⏳ **Planned Features:**
 - Authentication system
@@ -259,9 +269,9 @@ SECRET_KEY=dev-secret-key-change-in-production
 # Database (Required)
 DATABASE_URL=postgresql+asyncpg://postgres:password@localhost:5432/resume_ai
 
-# OpenAI (Optional for testing)
+# OpenAI (Required for full functionality)
 OPENAI_API_KEY=your-openai-api-key-here
-OPENAI_MODEL=gpt-4o
+OPENAI_MODEL=gpt-5
 
 # Processing Limits
 MAX_FILE_SIZE_MB=10
@@ -330,10 +340,10 @@ MIT License - see LICENSE file for details.
 ## 🛣️ Roadmap
 
 ### Current Priority
-- [ ] Complete LangGraph thread supervisor implementation  
+- [ ] Complete LangGraph thread supervisor with GPT-5 streaming
 - [ ] Finish database models and migrations
-- [ ] Implement full agent orchestration
-- [ ] Add comprehensive error handling
+- [ ] Implement full agent orchestration with Responses API
+- [ ] Enhance real-time processing capabilities
 
 ### Future Enhancements
 - [ ] Frontend web interface

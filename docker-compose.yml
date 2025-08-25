@@ -13,6 +13,7 @@ services:
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
       - DATABASE_URL=${DATABASE_URL:-postgresql+asyncpg://postgres:password@postgres:5432/resume_ai}
       - OPENAI_API_KEY=${OPENAI_API_KEY:-your-openai-key-here}
+      - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:3000}
       - SECRET_KEY=${SECRET_KEY:-dev-secret-key}
       
       # Auto-initialize database tables

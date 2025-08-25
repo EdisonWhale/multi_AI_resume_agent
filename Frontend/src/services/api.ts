@@ -17,7 +17,18 @@ import type {
 class ResumeAPIService {
   private client: AxiosInstance
 
-  constructor(baseURL: string = '/api/v1') {
+    constructor(baseURL: string = '/api/v1') {
+    // Auto-detect API URL based on environment
+    if (typeof window !== 'undefined') {
+      const isDevelopment = window.location.hostname === 'localhost'
+      const backendPort = '8000'
+      
+      if (isDevelopment && !baseURL.startsWith('http')) {
+        // In development, check if backend is directly accessible
+        baseURL = `/api/v1`  // Use Vite proxy by default
+      }
+    }
+    
     this.client = axios.create({
       baseURL,
       timeout: 120000, // 2 minutes for AI processing
@@ -88,11 +99,21 @@ class ResumeAPIService {
    * 向线程发送消息
    */
   async sendMessage(threadId: string, request: ThreadChatRequest): Promise<ThreadChatResponse> {
+    console.log('🔥 API.sendMessage called:', {
+      threadId,
+      message: request.message,
+      hasAttachments: !!(request.attachments && request.attachments.length > 0),
+      attachmentCount: request.attachments?.length || 0,
+      attachments: request.attachments?.map(f => ({ name: f.name, size: f.size, type: f.type }))
+    })
+    
     // 检查是否有文件附件
     const hasFiles = request.attachments && request.attachments.length > 0
     
     if (hasFiles) {
-      // 有文件时使用 FormData
+      console.log('📎 Processing files for FormData upload...')
+      
+      // Enhanced FormData processing with validation
       const formData = new FormData()
       formData.append('message', request.message)
       
@@ -104,28 +125,67 @@ class ResumeAPIService {
         formData.append('metadata', JSON.stringify(request.metadata))
       }
       
-      // 添加文件附件
+      // Enhanced file handling with validation
+      let validFileCount = 0
       request.attachments!.forEach((file, index) => {
-        formData.append(`attachments`, file)
+        console.log(`📎 Processing file ${index}:`, {
+          name: file.name,
+          size: file.size,
+          type: file.type,
+          lastModified: file.lastModified
+        })
+        
+        if (file.size > 0 && file.name && file.name.trim() !== '') {
+          formData.append('attachments', file, file.name)
+          validFileCount++
+          console.log(`✅ Added file ${index} to FormData: ${file.name}`)
+        } else {
+          console.warn(`⚠️ Skipping invalid file at index ${index}:`, {
+            name: file.name,
+            size: file.size,
+            type: file.type
+          })
+        }
       })
+      
+      // Debug logging
+      console.log('FormData created with fields:', Array.from(formData.keys()))
+      console.log(`Valid file count: ${validFileCount}/${request.attachments!.length}`)
+      
+      if (validFileCount === 0) {
+        throw new Error('No valid files to upload')
+      }
 
+      // CRITICAL FIX: Explicitly remove Content-Type to let axios set multipart boundary
+      console.log(`🚀 Sending POST request to /threads/${threadId}/chat with FormData...`)
+      console.log('FormData contents:', Array.from(formData.entries()).map(([key, value]) => ({
+        key,
+        value: value instanceof File ? `File: ${value.name} (${value.size} bytes)` : value
+      })))
+      
       const response = await this.client.post<ThreadChatResponse>(
         `/threads/${threadId}/chat`,
         formData,
         {
           headers: {
-            'Content-Type': 'multipart/form-data',
+            'Content-Type': undefined,  // Remove default JSON Content-Type
           },
         }
       )
+      
+      console.log('✅ File upload response received:', {
+        status: response.status,
+        data: response.data
+      })
+      
       return response.data
     } else {
-      // 没有文件时使用 JSON 格式
+      // 没有文件时使用 JSON 格式 - omit attachments field entirely
       const jsonRequest = {
         message: request.message,
         command_hint: request.command_hint,
-        metadata: request.metadata,
-        attachments: undefined // 确保不发送空的附件数组
+        metadata: request.metadata
+        // attachments field omitted - backend expects Optional[List], undefined becomes {}
       }
 
       const response = await this.client.post<ThreadChatResponse>(
@@ -196,9 +256,7 @@ class ResumeAPIService {
       '/upload/resume',
       formData,
       {
-        headers: {
-          'Content-Type': 'multipart/form-data',
-        },
+        // 移除手动设置的 Content-Type，让 axios 自动设置 boundary
         timeout: 60000, // 1分钟超时（文件上传可能较慢）
       }
     )
@@ -216,9 +274,7 @@ class ResumeAPIService {
       '/upload/job-description',
       formData,
       {
-        headers: {
-          'Content-Type': 'multipart/form-data',
-        },
+        // 移除手动设置的 Content-Type，让 axios 自动设置 boundary
         timeout: 60000, // 1分钟超时
       }
     )

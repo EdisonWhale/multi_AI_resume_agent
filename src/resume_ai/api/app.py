@@ -1,5 +1,10 @@
 """Main FastAPI application."""
 
+# Load environment variables first
+from dotenv import load_dotenv
+load_dotenv()
+
+import os
 from contextlib import asynccontextmanager
 from typing import AsyncGenerator
 
@@ -36,6 +41,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 async def initialize_services() -> None:
     """Initialize all external services."""
     try:
+        # Validate critical configurations first
+        await validate_configuration()
+        
         # Initialize database
         from ..services.database import initialize_database
         await initialize_database()
@@ -58,6 +66,31 @@ async def initialize_services() -> None:
     except Exception as e:
         logger.error("Failed to initialize services", error=str(e), exc_info=True)
         raise
+
+
+async def validate_configuration():
+    """Validate critical application configuration."""
+    logger.info("Validating configuration...")
+    
+    # Check database URL
+    if not settings.database.url:
+        raise ValueError("DATABASE_URL not configured")
+        
+    # Parse database URL for validation
+    db_url = settings.database.url
+    if "localhost" in db_url or "127.0.0.1" in db_url:
+        logger.info("Using local PostgreSQL database")
+    elif "postgres:" in db_url:
+        logger.warning("Using Docker service name 'postgres' - ensure running in Docker")
+    
+    # Check if running in development with proper .env loading
+    if settings.debug:
+        import os
+        env_loaded = bool(os.environ.get("DATABASE_URL"))
+        if not env_loaded:
+            logger.warning("DATABASE_URL not found in environment - .env file may not be loaded")
+    
+    logger.info("Configuration validation completed")
 
 
 async def cleanup_services() -> None:
@@ -104,12 +137,33 @@ def create_app() -> FastAPI:
     # Health check endpoint (outside API prefix)
     @app.get("/health")
     async def health_check():
-        """Health check endpoint."""
-        return {
-            "status": "healthy",
-            "version": settings.app_version,
-            "environment": "development" if settings.debug else "production"
-        }
+        """Health check endpoint with database status."""
+        try:
+            # Check database connectivity
+            from ..services.database import check_database_health
+            db_health = await check_database_health()
+            
+            overall_status = "healthy" if db_health["status"] == "healthy" else "unhealthy"
+            
+            return {
+                "status": overall_status,
+                "version": settings.app_version,
+                "environment": "development" if settings.debug else "production",
+                "database": db_health,
+                "configuration": {
+                    "database_configured": bool(settings.database.url),
+                    "openai_configured": bool(settings.openai.api_key),
+                    "env_loaded": bool(os.environ.get("DATABASE_URL"))
+                }
+            }
+        except Exception as e:
+            logger.error(f"Health check failed: {e}")
+            return {
+                "status": "unhealthy",
+                "version": settings.app_version,
+                "error": str(e),
+                "database": {"status": "unavailable"}
+            }
     
     return app
 
